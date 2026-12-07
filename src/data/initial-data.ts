@@ -1,12 +1,12 @@
 import { format } from "date-fns";
+import { defaultCompanyHolidays } from "@/lib/dates";
 import { SCHEMA_VERSION, type Database } from "@/types/database";
+import { buildMasters, COMPANY_PROFILE } from "./masters";
+import { simulateBusiness } from "./seed/simulator";
 
-/**
- * 初期データを作る。
- * 日付は baseDate（初回起動日、または「初期状態へ戻す」を実行した日）を基準にする。
- * PHASE 2 でマスタと業務シミュレーションによる取引データを追加する。
- */
-export function createInitialData(baseDate: Date): Database {
+/** 空のデータ（マスタも取引もない） */
+function emptyDatabase(baseDate: Date): Database {
+  const year = baseDate.getFullYear();
   return {
     meta: {
       schemaVersion: SCHEMA_VERSION,
@@ -15,26 +15,62 @@ export function createInitialData(baseDate: Date): Database {
       savedAt: null,
     },
     settings: {
-      company: {
-        name: "株式会社東和精密工業",
-        nameEn: "Towa Precision Industries Co., Ltd.",
-        postalCode: "577-0065",
-        address: "大阪府東大阪市高井田中2丁目4番18号",
-        phone: "06-1745-2280",
-        fax: "06-1745-2281",
-        representative: "代表取締役 東 和彦",
-        invoiceRegistrationNo: "T3120001093562",
-        bankAccounts: [],
-      },
+      company: { ...COMPANY_PROFILE, bankAccounts: [...COMPANY_PROFILE.bankAccounts] },
       taxRate: 10,
       taxRounding: "floor",
       fiscalYearStartMonth: 4,
+      companyHolidays: defaultCompanyHolidays([year - 2, year - 1, year, year + 1]),
       currentUserId: null,
     },
+    counters: {},
+    departments: [],
+    employees: [],
+    customers: [],
+    suppliers: [],
+    products: [],
+    materials: [],
+    processes: [],
+    units: [],
+    locations: [],
+    paymentTerms: [],
+    quotations: [],
+    salesOrders: [],
+    purchaseOrders: [],
+    receipts: [],
+    productionOrders: [],
+    workSessions: [],
+    workRecords: [],
+    inventoryTransactions: [],
+    stocktakes: [],
+    shipments: [],
+    sales: [],
+    invoices: [],
+    payments: [],
+    attendance: [],
+    auditLogs: [],
   };
+}
+
+/**
+ * 初期データを作る。
+ * マスタを登録し、基準日（初回起動日、または「初期状態へ戻す」を実行した日）の前日までの
+ * 約12か月分の業務を、本番と同じ業務処理で日付順に再生して取引データを作る。
+ */
+export function createInitialData(baseDate: Date): Database {
+  const db = createMasterData(baseDate);
+  simulateBusiness(db, baseDate);
+  return db;
+}
+
+/** マスタだけを登録したデータ（取引はない） */
+export function createMasterData(baseDate: Date): Database {
+  const db = emptyDatabase(baseDate);
+  const mastersAt = new Date(baseDate.getFullYear() - 1, baseDate.getMonth() - 1, 1, 9, 0).toISOString();
+  Object.assign(db, buildMasters(mastersAt));
+  return db;
 }
 
 /** 読み込み前に画面へ渡す空のデータ（表示はされない） */
 export function createEmptyDatabase(): Database {
-  return createInitialData(new Date(0));
+  return emptyDatabase(new Date(0));
 }

@@ -1,5 +1,6 @@
 import type { Database } from "@/types/database";
 import { StorageError, type LoadResult, type StorageAdapter } from "./adapter";
+import { decodeStored, encodeStored } from "./codec";
 import { migrate } from "./migrations";
 
 const DATA_KEY = "towa-imms:db";
@@ -19,7 +20,7 @@ export class LocalStorageAdapter implements StorageAdapter {
 
     let raw: unknown;
     try {
-      raw = JSON.parse(text);
+      raw = decodeStored(text);
     } catch {
       return { kind: "incompatible", raw: text, reason: "保存データを読み取れませんでした" };
     }
@@ -31,7 +32,7 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   save(db: Database): void {
     try {
-      window.localStorage.setItem(DATA_KEY, JSON.stringify(db));
+      window.localStorage.setItem(DATA_KEY, encodeStored(db));
     } catch (error) {
       if (isQuotaError(error)) {
         throw new StorageError(
@@ -59,7 +60,7 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   size(): number {
     const text = window.localStorage.getItem(DATA_KEY);
-    // localStorage は UTF-16 で保持するブラウザが多いため 2 倍で見積もる
+    // 圧縮して保存している。localStorage は UTF-16 で保持するブラウザが多いため 2 倍で見積もる
     return text ? text.length * 2 : 0;
   }
 

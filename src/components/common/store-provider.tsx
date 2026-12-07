@@ -21,6 +21,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return getStorage().subscribe(reload);
   }, [init, reload]);
 
+  // タブを閉じる・別のアプリに切り替えるときは、待たずに保存する
+  useEffect(() => {
+    const flush = () => useDbStore.getState().flush();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  // 保存に失敗したら知らせる（容量超過など）
+  useEffect(
+    () =>
+      useDbStore.subscribe((state, prev) => {
+        if (state.saveState === "error" && prev.saveState !== "error" && state.saveError) {
+          toast.error(state.saveError, { duration: 10000 });
+        }
+      }),
+    [],
+  );
+
   useEffect(() => {
     if (!notice) return;
     if (notice.kind === "reseeded") toast.warning(notice.message, { duration: 10000 });
