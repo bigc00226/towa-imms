@@ -10,7 +10,7 @@ import { openPurchaseQtyOf } from "@/selectors/purchasing";
 import { lineFulfillment } from "@/selectors/sales";
 import type { ID, ISODate, ISODateTime } from "@/types/common";
 import type { Database } from "@/types/database";
-import type { Priority, ProcessStep, ProductionOrder, ProductionStatus } from "@/types/transactions";
+import type { Priority, ProcessStep, ProductionOrder } from "@/types/transactions";
 import {
   DomainError,
   ensure,
@@ -26,17 +26,11 @@ import {
 } from "./core";
 import { postInventory } from "./inventory";
 import { allocateToLine } from "./sales";
+import { labelsOf, PRIORITY, PRODUCTION_STATUS } from "@/lib/status";
 
-export const PRODUCTION_STATUS_LABEL: Record<ProductionStatus, string> = {
-  planned: "計画",
-  released: "指示済み",
-  in_progress: "生産中",
-  completed: "完了",
-  on_hold: "中断",
-  cancelled: "取消",
-};
+export const PRODUCTION_STATUS_LABEL = labelsOf(PRODUCTION_STATUS);
 
-export const PRIORITY_LABEL: Record<Priority, string> = { urgent: "特急", high: "高", normal: "通常", low: "低" };
+export const PRIORITY_LABEL = labelsOf(PRIORITY);
 
 /* ───────── 工程の日程計算 ───────── */
 

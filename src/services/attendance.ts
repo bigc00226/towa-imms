@@ -2,14 +2,9 @@ import { hmToMinutes, isValidTime } from "@/lib/calculations/time";
 import type { ID, ISODate, TimeHM } from "@/types/common";
 import type { Attendance, AttendanceKind } from "@/types/transactions";
 import { DomainError, ensure, getOrThrow, newAudited, todayOf, touch, writeAudit, type Service } from "./core";
+import { ATTENDANCE_KIND, labelsOf } from "@/lib/status";
 
-export const ATTENDANCE_KIND_LABEL: Record<AttendanceKind, string> = {
-  work: "出勤",
-  holiday_work: "休日出勤",
-  paid_leave: "有給休暇",
-  special_leave: "特別休暇",
-  absence: "欠勤",
-};
+export const ATTENDANCE_KIND_LABEL = labelsOf(ATTENDANCE_KIND);
 
 export const clockIn: Service<{ employeeId: ID; date: ISODate; time: TimeHM; holidayWork?: boolean }, ID> = (db, input, ctx) => {
   const employee = getOrThrow(db.employees, input.employeeId, "社員");

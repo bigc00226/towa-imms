@@ -4,6 +4,7 @@ import { toISODate } from "@/lib/dates";
 import { getStorage, StorageError } from "@/lib/storage";
 import { createContext, DomainError, runService, type Service } from "@/services/core";
 import { expireQuotations } from "@/services/sales";
+import type { ISODate } from "@/types/common";
 import type { Database } from "@/types/database";
 
 export type LoadStatus = "loading" | "ready" | "error";
@@ -27,6 +28,9 @@ interface DbState {
   saveError: string | null;
   /** 最後にブラウザへ保存した日時 */
   lastSavedAt: string | null;
+  /** 今日の日付（読み込み後に決まり、日付が変わると更新する）。読み込み前は空文字 */
+  today: ISODate;
+  refreshToday: () => void;
   /** ブラウザの保存データを読み込む。なければ初期データを作る。 */
   init: () => void;
   /** 別のタブで保存データが変わったときに読み直す */
@@ -91,6 +95,12 @@ export const useDbStore = create<DbState>()((set, get) => ({
   saveState: "saved",
   saveError: null,
   lastSavedAt: null,
+  today: "",
+
+  refreshToday: () => {
+    const today = toISODate(new Date());
+    if (get().today !== today) set({ today });
+  },
 
   init: () => {
     if (get().status === "ready") return;
@@ -99,7 +109,7 @@ export const useDbStore = create<DbState>()((set, get) => ({
       const result = storage.load();
       if (result.kind === "ok") {
         const { db, changed } = expireOnLoad(result.db);
-        set({ status: "ready", db, error: null, lastSavedAt: result.db.meta.savedAt, saveState: changed ? "pending" : "saved" });
+        set({ status: "ready", db, error: null, lastSavedAt: result.db.meta.savedAt, saveState: changed ? "pending" : "saved", today: toISODate(new Date()) });
         if (changed) scheduleSave();
         return;
       }
@@ -110,6 +120,7 @@ export const useDbStore = create<DbState>()((set, get) => ({
         status: "ready",
         db,
         error: null,
+        today: toISODate(new Date()),
         lastSavedAt: savedAt,
         saveState: "saved",
         notice:
@@ -176,6 +187,11 @@ export const useDbStore = create<DbState>()((set, get) => ({
 /** 業務データの一部を読む。selector は同じ入力に同じ参照を返すこと。 */
 export function useDb<T>(selector: (db: Database) => T): T {
   return useDbStore((state) => selector(state.db));
+}
+
+/** 今日の日付（DataGate の内側で使う） */
+export function useToday(): ISODate {
+  return useDbStore((state) => state.today);
 }
 
 /** 業務処理を実行する関数 */

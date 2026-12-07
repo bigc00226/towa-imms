@@ -82,3 +82,18 @@ export function nextDueDateOf(db: Pick<Database, "shipments">, order: SalesOrder
   if (open.length === 0) return null;
   return open.sort()[0] ?? null;
 }
+
+/** 受注明細ごとの出荷済数（一覧・集計用にまとめて求める） */
+export function buildShippedIndex(db: Pick<Database, "shipments">): Map<ID, number> {
+  const map = new Map<ID, number>();
+  for (const s of db.shipments) {
+    if (s.state !== "shipped") continue;
+    for (const l of s.lines) map.set(l.salesOrderLineId, roundQty((map.get(l.salesOrderLineId) ?? 0) + l.quantity));
+  }
+  return map;
+}
+
+/** 受注明細のうち、確定納期を過ぎても出荷が終わっていないもの */
+export function isLineDelayed(line: SalesOrderLine, shippedQty: number, today: string): boolean {
+  return line.confirmedDate < today && shippedQty < line.quantity;
+}

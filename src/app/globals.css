@@ -114,6 +114,12 @@
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
   }
+  /* 狭い枠の日本語を文節で折り返す（「在庫不／足」のような語の途中の改行を避ける）。
+     文節が枠に収まらないときだけ、どこでも折り返す */
+  .phrase {
+    word-break: auto-phrase;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* 印刷：画面の枠（サイドバー・ヘッダー・操作ボタン）を消し、帳票だけを出す */

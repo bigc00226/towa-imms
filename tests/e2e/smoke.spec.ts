@@ -71,11 +71,26 @@ test.describe("レイアウト", () => {
   test("再読み込みしても業務データが保持される", async ({ page }) => {
     await page.goto("/dashboard");
     await expect(page.getByRole("status", { name: "読み込み中" })).toHaveCount(0);
-    const first = await page.evaluate(() => window.localStorage.getItem("towa-imms:db"));
+    const first = await readStoredDb(page);
     expect(first).not.toBeNull();
     await page.reload();
     await expect(page.getByRole("status", { name: "読み込み中" })).toHaveCount(0);
-    const second = await page.evaluate(() => window.localStorage.getItem("towa-imms:db"));
-    expect(JSON.parse(second!).meta.createdAt).toBe(JSON.parse(first!).meta.createdAt);
+    const second = await readStoredDb(page);
+    expect(second!.meta.createdAt).toBe(first!.meta.createdAt);
   });
 });
+
+/**
+ * localStorage に保存された業務データを読む。
+ * 保存形式は "z1:" + base64(deflate(JSON))（src/lib/storage/codec.ts）なので、ブラウザの DecompressionStream で戻す。
+ */
+async function readStoredDb(page: Page): Promise<{ meta: { createdAt: string } } | null> {
+  return page.evaluate(async () => {
+    const text = window.localStorage.getItem("towa-imms:db");
+    if (!text) return null;
+    if (!text.startsWith("z1:")) return JSON.parse(text);
+    const bytes = Uint8Array.from(atob(text.slice(3)), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return JSON.parse(await new Response(stream).text());
+  });
+}

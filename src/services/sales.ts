@@ -21,15 +21,9 @@ import {
   type Service,
   type ServiceContext,
 } from "./core";
+import { labelsOf, QUOTATION_STATUS } from "@/lib/status";
 
-export const QUOTATION_STATUS_LABEL: Record<QuotationStatus, string> = {
-  draft: "作成中",
-  submitted: "提出済み",
-  negotiating: "商談中",
-  won: "受注",
-  lost: "失注",
-  expired: "期限切れ",
-};
+export const QUOTATION_STATUS_LABEL = labelsOf(QUOTATION_STATUS);
 
 function dateOf(iso: ISODate): Date {
   return new Date(`${iso}T00:00:00`);

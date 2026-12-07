@@ -21,6 +21,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return getStorage().subscribe(reload);
   }, [init, reload]);
 
+  // 日付が変わったら「今日」を更新する（期限切れの判定・今日の予定などに使う）
+  useEffect(() => {
+    const timer = window.setInterval(() => useDbStore.getState().refreshToday(), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // タブを閉じる・別のアプリに切り替えるときは、待たずに保存する
   useEffect(() => {
     const flush = () => useDbStore.getState().flush();
