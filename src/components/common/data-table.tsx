@@ -13,12 +13,15 @@ import {
   type RowData,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, SearchX, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Search, SearchX, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { csvFileName, downloadText, toCsv, type CsvValue } from "@/lib/csv";
 import { formatNumber } from "@/lib/formatting";
 import { cn } from "@/lib/utils";
+import { useToday } from "@/stores/db-store";
 import { EmptyState } from "./empty-state";
 
 /**
@@ -38,6 +41,10 @@ export interface DataTableColumn<T> {
   hideBelow?: "sm" | "md" | "lg" | "xl";
   className?: string;
   headerClassName?: string;
+  /** CSV に出す値。省略すると並べ替えの値を使い、false なら CSV に出さない */
+  csv?: ((row: T) => CsvValue) | false;
+  /** CSV の見出し（省略すると header） */
+  csvHeader?: string;
 }
 
 export interface DataTableProps<T> {
@@ -58,6 +65,10 @@ export interface DataTableProps<T> {
   pageSize?: number;
   /** 行を押したときの移動先 */
   rowHref?: (row: T) => string | null;
+  /** 行を押したときの処理（画面を移らずに詳細を開くときなど。rowHref より優先） */
+  onRowClick?: (row: T) => void;
+  /** 選択中の行（強調して表示する） */
+  selectedRowId?: string | null;
   rowClassName?: (row: T) => string | undefined;
   /** 元のデータが0件のときの表示 */
   empty?: { title: string; description?: React.ReactNode; action?: React.ReactNode };
@@ -66,6 +77,8 @@ export interface DataTableProps<T> {
   /** 件数表示の単位（件・名・品目など） */
   unit?: string;
   dense?: boolean;
+  /** CSV 出力（検索・絞り込み・並べ替えの結果を、ページに関係なくすべて出す） */
+  csv?: { fileName: string; extra?: { header: string; value: (row: T) => CsvValue }[] };
 }
 
 const features = tableFeatures({
@@ -111,13 +124,17 @@ export function DataTable<T extends RowData>({
   initialSort,
   pageSize = 20,
   rowHref,
+  onRowClick,
+  selectedRowId,
   rowClassName,
   empty,
   footer,
   unit = "件",
   dense = false,
+  csv,
 }: DataTableProps<T>) {
   const router = useRouter();
+  const today = useToday();
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [sorting, setSorting] = useState<SortingState>(initialSort ? [{ id: initialSort.id, desc: initialSort.desc ?? false }] : []);
@@ -176,14 +193,28 @@ export function DataTable<T extends RowData>({
     onClearFilters?.();
   };
 
+  const exportCsv = () => {
+    if (!csv) return;
+    const target = table.getPrePaginatedRowModel().rows.map((r) => r.original);
+    const cols = columns.filter((c) => c.csv !== false && (c.csv || c.sortValue));
+    const headers = [...cols.map((c) => c.csvHeader ?? c.header), ...(csv.extra ?? []).map((e) => e.header)];
+    const rowsOut = target.map((row) => [
+      ...cols.map((c) => (c.csv ? c.csv(row) : (c.sortValue?.(row) ?? ""))),
+      ...(csv.extra ?? []).map((e) => e.value(row)),
+    ]);
+    downloadText(csvFileName(csv.fileName, today), toCsv(headers, rowsOut));
+    toast.success(`${formatNumber(target.length)}${unit}を CSV に出力しました`);
+  };
+
   const open = (row: T) => {
+    if (onRowClick) return onRowClick(row);
     const href = rowHref?.(row);
     if (href) router.push(href);
   };
 
   return (
     <div className="space-y-3">
-      {(searchText || filters || actions) && (
+      {(searchText || filters || actions || csv) && (
         <div className="no-print flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             {searchText && (
@@ -216,7 +247,17 @@ export function DataTable<T extends RowData>({
               </Button>
             )}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {(actions || csv) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {actions}
+              {csv && (
+                <Button variant="outline" size="sm" className="h-8" onClick={exportCsv} disabled={total === 0}>
+                  <Download className="size-3.5" />
+                  CSV出力
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -273,7 +314,8 @@ export function DataTable<T extends RowData>({
             </thead>
             <tbody>
               {pageRows.map((row) => {
-                const href = rowHref?.(row.original);
+                const href = onRowClick ? "#" : rowHref?.(row.original);
+                const selected = selectedRowId != null && row.id === selectedRowId;
                 return (
                   <tr
                     key={row.id}
@@ -286,8 +328,10 @@ export function DataTable<T extends RowData>({
                         : undefined
                     }
                     tabIndex={href ? 0 : undefined}
+                    aria-selected={selectedRowId !== undefined ? selected : undefined}
                     className={cn(
                       "border-b last:border-0",
+                      selected && "bg-accent",
                       href && "cursor-pointer hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none",
                       rowClassName?.(row.original),
                     )}
@@ -342,7 +386,7 @@ export function DataTable<T extends RowData>({
           </p>
           <div className="flex items-center gap-2">
             <Select value={String(pagination.pageSize)} onValueChange={(v) => setPagination({ pageIndex: 0, pageSize: Number(v) })}>
-              <SelectTrigger size="sm" className="h-7 w-[92px] bg-card text-xs" aria-label="1ページの表示件数">
+              <SelectTrigger size="sm" className="h-7 w-auto min-w-[92px] gap-1.5 bg-card text-xs" aria-label="1ページの表示件数">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

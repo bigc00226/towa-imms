@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView } from "@/components/common/client-view";
+import { ProcessMasterPage } from "@/components/masters/simple/processes";
 
 export const metadata: Metadata = { title: "工程マスタ" };
 
 export default function Page() {
-  return <PagePlaceholder title="工程マスタ" phase={3} />;
+  return (
+    <ClientView>
+      <ProcessMasterPage />
+    </ClientView>
+  );
 }

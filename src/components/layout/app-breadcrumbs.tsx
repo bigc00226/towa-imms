@@ -12,6 +12,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { buildBreadcrumbs } from "@/components/navigation/nav-config";
+import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 
 function Crumbs() {
@@ -27,12 +28,15 @@ function Crumbs() {
           const isLast = index === crumbs.length - 1;
           // スマートフォンでは最後の2つだけ出す
           const hideOnMobile = index < crumbs.length - 2;
+          // スマートフォンで先頭に来る項目の前には区切りを出さない
+          const hideSeparatorOnMobile = index - 1 < crumbs.length - 2;
           return (
             <Fragment key={`${crumb.label}-${index}`}>
               {index > 0 && (
-                <BreadcrumbSeparator className={hideOnMobile ? "hidden md:block" : undefined} />
+                <BreadcrumbSeparator className={hideSeparatorOnMobile ? "hidden md:block" : undefined} />
               )}
-              <BreadcrumbItem className={hideOnMobile ? "hidden md:inline-flex" : "min-w-0"}>
+              {/* 途中の項目は折り返さず、長いときは最後の項目（詳細の名前）を省略する */}
+              <BreadcrumbItem className={cn(hideOnMobile && "hidden md:inline-flex", isLast ? "min-w-0" : "shrink-0 whitespace-nowrap")}>
                 {isLast || !crumb.href ? (
                   <BreadcrumbPage className={isLast ? "truncate font-medium" : "text-muted-foreground"}>
                     {crumb.label}

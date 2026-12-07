@@ -1,5 +1,7 @@
 import { produce } from "immer";
+import type { z } from "zod";
 import { toISODate, toLocalDateTime } from "@/lib/dates";
+import { firstIssue } from "@/lib/validation/common";
 import type { Audited, ID, ISODate, ISODateTime } from "@/types/common";
 import type { Database } from "@/types/database";
 import type { AuditLog, EntityType, FieldChange } from "@/types/transactions";
@@ -7,10 +9,23 @@ import { uuid } from "@/utils/id";
 
 /** 業務ルールに反する操作。メッセージはそのまま利用者に表示する。 */
 export class DomainError extends Error {
-  constructor(message: string) {
+  /** 原因になった入力項目（フォームでは、その項目の下にメッセージを出す） */
+  readonly field?: string;
+  constructor(message: string, options?: { field?: string }) {
     super(message);
     this.name = "DomainError";
+    this.field = options?.field;
   }
+}
+
+/** 入力を Zod の定義で確かめ、整えた値を返す。誤りがあれば最初のものを DomainError にする */
+export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const issue = firstIssue(result.error);
+    throw new DomainError(issue.message, { field: issue.path || undefined });
+  }
+  return result.data;
 }
 
 export interface ServiceContext {

@@ -112,6 +112,16 @@ export const MATERIAL_STOCK_LEVEL: StatusMap<MaterialStockLevel> = {
   shortage: { label: "在庫不足", tone: "danger" },
 };
 
+/** マスタの有効・無効（無効は新しい伝票で選べない） */
+export const MASTER_STATE: StatusMap<"active" | "inactive"> = {
+  active: { label: "有効", tone: "success" },
+  inactive: { label: "無効", tone: "muted" },
+};
+
+export function activeStatus(active: boolean): StatusDef {
+  return active ? MASTER_STATE.active : MASTER_STATE.inactive;
+}
+
 /** 表示名だけの対応表（エラーメッセージ・CSV 用） */
 export function labelsOf<K extends string>(map: StatusMap<K>): Record<K, string> {
   return Object.fromEntries(Object.entries(map).map(([k, v]) => [k, (v as StatusDef).label])) as Record<K, string>;

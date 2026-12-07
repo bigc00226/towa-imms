@@ -14,6 +14,7 @@ import { createPurchaseOrder, receiveMaterial } from "@/services/purchasing";
 import { changeQuotationStatus, convertQuotationToOrder, createQuotation } from "@/services/sales";
 import { confirmSale, createShipment, shipShipment } from "@/services/shipping";
 import { registerWorkRecord } from "@/services/work";
+import { customerService } from "@/services/masters";
 import { invoiceBalance, invoiceStatus, paidAmountOf } from "@/selectors/billing";
 import { allocatedOf, freeStockOf, stockOf } from "@/selectors/inventory";
 import { completedQtyOf, progressOfOrder, stepActualsOf } from "@/selectors/production";
@@ -27,8 +28,6 @@ import type { Material, Product } from "@/types/masters";
  * 指示書19章の業務フローを、画面と同じ業務処理（サービス）で通しで実行し、
  * 各段階の在庫・残数・金額・残高が連動していることを確かめる。
  * あわせて、二重実行・過大な数量・在庫のマイナスが業務ルールで止まることも確かめる。
- *
- * 手順1（顧客の登録）はマスタの業務処理と合わせて追加する。ここでは登録済みの顧客を使う。
  */
 
 let db: Database;
@@ -61,7 +60,7 @@ function rejects<I, R>(service: Service<I, R>, input: I, date: ISODate): string 
 describe("業務フロー（見積から入金消込まで）", () => {
   let product: Product;
   let material: Material;
-  const customerId = "cus-001";
+  let customerId: ID;
   const ORDER_QTY = 100;
   const UNIT_PRICE = 1_280;
   let quotationId: ID;
@@ -80,6 +79,36 @@ describe("業務フロー（見積から入金消込まで）", () => {
     expect(product).toBeDefined();
     expect(stockOf(db, "material", material.id)).toBe(0);
     expect(stockOf(db, "product", product.id)).toBe(0);
+  });
+
+  it("1. 顧客を登録する（コードの重複は登録できない）", () => {
+    const input = {
+      code: "ｃ0101",
+      name: "河内テクノサービス株式会社",
+      kana: "かわちてくのさーびす",
+      shortName: "河内テクノ",
+      postalCode: "5770066",
+      address: "大阪府東大阪市高井田本通1丁目2番3号",
+      phone: "06-1700-1234",
+      fax: "",
+      contactName: "吉川 誠",
+      contactDept: "購買課",
+      email: "",
+      paymentTermId: db.paymentTerms[0]!.id,
+      salesRepId: USER,
+      creditLimit: 3_000_000,
+      note: "",
+      active: true,
+    };
+    customerId = exec(customerService.create, input, "2026-12-01", "09:30");
+    const c = db.customers.find((x) => x.id === customerId)!;
+    // 全角・小文字のコード、ひらがなのフリガナ、ハイフンなしの郵便番号は整えて登録する
+    expect(c.code).toBe("C0101");
+    expect(c.kana).toBe("カワチテクノサービス");
+    expect(c.postalCode).toBe("577-0066");
+    expect(c.createdBy).toBe(USER);
+    expect(db.auditLogs.at(-1)).toMatchObject({ entityType: "customer", entityId: customerId, action: "登録" });
+    expect(rejects(customerService.create, { ...input, name: "別の会社" }, "2026-12-01")).toContain("使われています");
   });
 
   it("2. 見積を作成する（合計は税抜で計算し、提出する）", () => {

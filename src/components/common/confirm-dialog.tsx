@@ -33,6 +33,8 @@ export interface ConfirmOptions {
   destructive?: boolean;
   /** 理由の入力欄を出す（入力した理由が戻り値になる） */
   reason?: { label: string; placeholder?: string; required?: boolean };
+  /** お知らせだけのとき（キャンセルを出さず、確認のボタン1つにする） */
+  hideCancel?: boolean;
 }
 
 interface Pending extends ConfirmOptions {
@@ -121,7 +123,7 @@ function ConfirmDialogBody({ pending, close }: { pending: Pending | null; close:
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel>{pending?.cancelLabel ?? "キャンセル"}</AlertDialogCancel>
+          {!pending?.hideCancel && <AlertDialogCancel>{pending?.cancelLabel ?? "キャンセル"}</AlertDialogCancel>}
           <Button variant={pending?.destructive ? "destructive" : "default"} onClick={submit}>
             {pending?.confirmLabel ?? "実行する"}
           </Button>

@@ -17,7 +17,8 @@ export interface LoadNotice {
   message: string;
 }
 
-export type RunResult<R> = { ok: true; value: R } | { ok: false; error: string };
+/** 業務処理の結果。失敗したときの field は原因になった入力項目（あれば） */
+export type RunResult<R> = { ok: true; value: R } | { ok: false; error: string; field?: string };
 
 interface DbState {
   status: LoadStatus;
@@ -151,7 +152,7 @@ export const useDbStore = create<DbState>()((set, get) => ({
       scheduleSave();
       return { ok: true, value: result };
     } catch (error) {
-      if (error instanceof DomainError) return { ok: false, error: error.message };
+      if (error instanceof DomainError) return { ok: false, error: error.message, field: error.field };
       console.error(error);
       return { ok: false, error: "処理中にエラーが発生しました。入力内容を確かめて、もう一度実行してください" };
     }
