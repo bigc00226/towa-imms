@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ClipboardList, FileText } from "lucide-react";
 import { DescriptionList, RecordNotFound } from "@/components/common/detail-parts";
 import { RelatedTable } from "@/components/common/related-table";
 import { Stat, StatGrid } from "@/components/common/stat";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Panel } from "@/components/dashboard/panel";
 import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { formatDate, formatYen } from "@/lib/formatting";
 import { INVOICE_STATUS, QUOTATION_STATUS, SALES_ORDER_STATUS } from "@/lib/status";
@@ -80,6 +83,24 @@ function CustomerDetail({ customer }: { customer: Customer }) {
       collection="customers"
       item={customer}
       subtitle={<span>{customer.kana}</span>}
+      extraActions={
+        customer.active ? (
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/quotations/new?customer=${customer.id}`}>
+                <FileText className="size-3.5" />
+                見積を作成
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/orders/new?customer=${customer.id}`}>
+                <ClipboardList className="size-3.5" />
+                受注を登録
+              </Link>
+            </Button>
+          </>
+        ) : undefined
+      }
       stats={
         <StatGrid>
           <Stat

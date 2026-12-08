@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ShoppingCart } from "lucide-react";
 import { DescriptionList, RecordNotFound } from "@/components/common/detail-parts";
 import { RelatedTable } from "@/components/common/related-table";
 import { Stat, StatGrid } from "@/components/common/stat";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Panel } from "@/components/dashboard/panel";
 import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { formatDate, formatQty, formatYen } from "@/lib/formatting";
 import { MATERIAL_STOCK_LEVEL, PURCHASE_ORDER_STATUS } from "@/lib/status";
@@ -80,6 +83,16 @@ function SupplierDetail({ supplier }: { supplier: Supplier }) {
       collection="suppliers"
       item={supplier}
       subtitle={<span>{supplier.kana}</span>}
+      extraActions={
+        supplier.active ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/purchasing/new?supplier=${supplier.id}`}>
+              <ShoppingCart className="size-3.5" />
+              発注する
+            </Link>
+          </Button>
+        ) : undefined
+      }
       stats={
         <StatGrid>
           <Stat label="発注残（税抜）" value={formatYen(stats?.openAmount ?? 0)} note={`未入荷 ${stats?.openLines ?? 0}明細`} />

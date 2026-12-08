@@ -64,6 +64,7 @@ export function FormActions({
   cancelHref,
   onCancel,
   submitLabel = "保存する",
+  submitVariant = "default",
   extra,
 }: {
   dirty: boolean;
@@ -71,6 +72,8 @@ export function FormActions({
   cancelHref?: string;
   onCancel?: () => void;
   submitLabel?: string;
+  /** 別の操作ボタン（extra）を主ボタンにするときは "outline" */
+  submitVariant?: "default" | "outline";
   extra?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -94,11 +97,14 @@ export function FormActions({
     <div className="no-print sticky bottom-0 z-10 -mx-4 mt-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
       <div className="text-xs text-muted-foreground">{dirty ? "未保存の変更があります" : ""}</div>
       <div className="flex items-center gap-2">
+        {/* 入力欄で Enter を押したときは、DOM の先頭の送信ボタンが押される。
+            別の操作ボタン（extra：「発注する」など）が押されないよう、通常の保存をする見えないボタンを先頭に置く */}
+        <button type="submit" hidden aria-hidden tabIndex={-1} />
         {extra}
         <Button type="button" variant="outline" onClick={cancel} disabled={submitting}>
           キャンセル
         </Button>
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" variant={submitVariant} disabled={submitting}>
           {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {submitLabel}
         </Button>

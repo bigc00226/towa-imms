@@ -52,7 +52,6 @@ export function MasterDetailShell({
   return (
     <div className="space-y-4">
       <PageHeader
-        className="mb-0"
         title={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {item.name}

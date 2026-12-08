@@ -1,5 +1,5 @@
 import { calcDocumentTotals } from "@/lib/calculations/documents";
-import { roundQty, taxAmount } from "@/lib/calculations/money";
+import { lineAmount, roundQty, taxAmount } from "@/lib/calculations/money";
 import { summarizeAttendance } from "@/lib/calculations/attendance";
 import { parseDate, toISODate } from "@/lib/dates";
 import type { ID, ISODate } from "@/types/common";
@@ -160,7 +160,7 @@ export const supplierStats = memoByDb((db: Database, today: ISODate): Map<ID, Su
     for (const l of po.lines) {
       const open = Math.max(0, roundQty(l.quantity - (received.get(l.id) ?? 0)));
       if (open > 0) {
-        s.openAmount += Math.round(open * l.unitPrice);
+        s.openAmount += lineAmount(open, l.unitPrice);
         s.openLines += 1;
       }
     }
@@ -169,7 +169,7 @@ export const supplierStats = memoByDb((db: Database, today: ISODate): Map<ID, Su
   for (const r of db.receipts) {
     if (r.cancelled || r.date < fyStart || r.date > today) continue;
     const po = poById.get(r.purchaseOrderId);
-    if (po) get(po.supplierId).fiscalPurchases += Math.round(r.quantity * r.unitPrice);
+    if (po) get(po.supplierId).fiscalPurchases += lineAmount(r.quantity, r.unitPrice);
   }
   return map;
 });

@@ -265,8 +265,15 @@ export function ComboboxField<T extends FieldValues>({
   options,
   placeholder,
   clearable,
+  onValueChange,
   ...props
-}: FieldBaseProps<T> & { options: readonly ComboboxOption[]; placeholder?: string; clearable?: boolean }) {
+}: FieldBaseProps<T> & {
+  options: readonly ComboboxOption[];
+  placeholder?: string;
+  clearable?: boolean;
+  /** 値が変わったあとに呼ぶ（選んだ製品の単価を入れるなど） */
+  onValueChange?: (value: string | null, previous: string | null) => void;
+}) {
   return (
     <FormField {...props}>
       {(field, a) => (
@@ -274,7 +281,11 @@ export function ComboboxField<T extends FieldValues>({
           ref={field.ref}
           id={a.id}
           value={field.value as string | null}
-          onChange={field.onChange}
+          onChange={(value) => {
+            const previous = (field.value as string | null | undefined) || null;
+            field.onChange(value);
+            if (value !== previous) onValueChange?.(value, previous);
+          }}
           onBlur={field.onBlur}
           options={options}
           placeholder={placeholder}

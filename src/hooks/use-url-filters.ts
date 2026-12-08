@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 /**
  * 一覧の絞り込み条件を URL のクエリに持たせる。
@@ -12,8 +12,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
  */
 export function useUrlFilters<K extends string>(defaults: Record<K, string>) {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
 
   const values = useMemo(() => {
     const v = {} as Record<K, string>;
@@ -25,16 +23,18 @@ export function useUrlFilters<K extends string>(defaults: Record<K, string>) {
 
   const write = useCallback(
     (next: Record<K, string>) => {
-      const params = new URLSearchParams(searchParams.toString());
+      // 同じ画面の別の条件（他の hook が持つキー）を消さないよう、今の URL から作る。
+      // history.replaceState は Next.js のルーターと連動し、サーバーへの問い合わせなしで useSearchParams が更新される
+      const params = new URLSearchParams(window.location.search);
       for (const key of Object.keys(defaults) as K[]) {
         if (next[key] === defaults[key] || next[key] === "") params.delete(key);
         else params.set(key, next[key]);
       }
       const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      window.history.replaceState(null, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchParams, pathname, router],
+    [],
   );
 
   const set = useCallback((key: K, value: string) => write({ ...values, [key]: value }), [values, write]);

@@ -20,7 +20,7 @@ import { PAYMENT_METHODS, type PaymentTerm } from "@/types/masters";
 import { MASTER_META } from "../master-config";
 import { useMasterForm } from "../use-master-form";
 import { countBy, DAY_OPTIONS, dayLabel, PAYMENT_MONTH_LABEL } from "./labels";
-import { MasterFormDialog } from "./master-form-dialog";
+import { FormDialog } from "@/components/forms/form-dialog";
 import { SimpleMasterPage, type SimpleMasterFormProps } from "./simple-master-page";
 
 const META = MASTER_META.paymentTerms;
@@ -152,7 +152,7 @@ function PaymentTermForm({ item, onClose, onSaved }: SimpleMasterFormProps<Payme
   }, [suggestion, form]);
 
   return (
-    <MasterFormDialog open onClose={onClose} title={item ? "支払条件の編集" : "支払条件の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
+    <FormDialog open onClose={onClose} title={item ? "支払条件の編集" : "支払条件の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
       <TextField control={control} name="code" label="コード" required inputClassName="num uppercase" maxLength={10} description="半角英数字。重複はできません" />
       <SelectField control={control} name="method" label="支払方法" required options={PAYMENT_METHODS.map((m) => ({ value: m, label: m }))} />
       <SelectField control={control} name="closingDay" label="締日" required numeric options={DAY_OPTIONS} />
@@ -177,6 +177,6 @@ function PaymentTermForm({ item, onClose, onSaved }: SimpleMasterFormProps<Payme
         }
       />
       <SwitchField control={control} name="active" label="状態" description="無効にすると、顧客・仕入先の支払条件として選べなくなります" />
-    </MasterFormDialog>
+    </FormDialog>
   );
 }

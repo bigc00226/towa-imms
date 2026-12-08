@@ -10,7 +10,7 @@ import { useDb, useDbStore } from "@/stores/db-store";
 import type { Unit } from "@/types/masters";
 import { useMasterForm } from "../use-master-form";
 import { countBy } from "./labels";
-import { MasterFormDialog } from "./master-form-dialog";
+import { FormDialog } from "@/components/forms/form-dialog";
 import { SimpleMasterPage, type SimpleMasterFormProps } from "./simple-master-page";
 
 export function UnitMasterPage() {
@@ -78,7 +78,7 @@ function UnitForm({ item, onClose, onSaved }: SimpleMasterFormProps<Unit>) {
   const inUse = useDbStore((s) => (item ? s.db.products.some((p) => p.unitId === item.id) || s.db.materials.some((m) => m.unitId === item.id) : false));
 
   return (
-    <MasterFormDialog open onClose={onClose} title={item ? "単位の編集" : "単位の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
+    <FormDialog open onClose={onClose} title={item ? "単位の編集" : "単位の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
       <TextField control={control} name="code" label="単位コード" required inputClassName="num uppercase" maxLength={10} description="半角英数字。例：PCS、KG" />
       <TextField control={control} name="name" label="単位名" required maxLength={10} placeholder="例：個" description="画面や帳票に出る表記" />
       <SwitchField
@@ -90,6 +90,6 @@ function UnitForm({ item, onClose, onSaved }: SimpleMasterFormProps<Unit>) {
         description={inUse ? "変えると、この単位の品目の数量の入力に影響します" : "重さ・長さは小数、個数は整数にします"}
       />
       <SwitchField control={control} name="active" label="状態" description="無効にすると、製品・材料の単位として選べなくなります" />
-    </MasterFormDialog>
+    </FormDialog>
   );
 }

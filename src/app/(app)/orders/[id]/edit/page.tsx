@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView, DetailSkeleton } from "@/components/common/client-view";
+import { OrderEditView } from "@/components/sales/orders/order-views";
 
-export const metadata: Metadata = { title: "受注編集" };
+export const metadata: Metadata = { title: "受注の変更" };
 
 export default function Page() {
-  return <PagePlaceholder title="受注編集" phase={4} />;
+  return (
+    <ClientView fallback={<DetailSkeleton />}>
+      <OrderEditView />
+    </ClientView>
+  );
 }

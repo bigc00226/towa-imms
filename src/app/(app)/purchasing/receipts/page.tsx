@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView } from "@/components/common/client-view";
+import { ReceiptsView } from "@/components/purchasing/receipts-view";
 
 export const metadata: Metadata = { title: "入荷登録" };
 
 export default function Page() {
-  return <PagePlaceholder title="入荷登録" phase={4} />;
+  return (
+    <ClientView>
+      <ReceiptsView />
+    </ClientView>
+  );
 }

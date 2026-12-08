@@ -1,6 +1,9 @@
 import type { RoundingMode } from "@/types/database";
 import { lineAmount, marginRate, sumBy, taxAmount } from "./money";
 
+/** 粗利率がこれを下回ったら注意を出す（原価割れは別に赤で示す） */
+export const LOW_MARGIN_RATE = 0.1;
+
 export interface PricedLine {
   quantity: number;
   unitPrice: number;

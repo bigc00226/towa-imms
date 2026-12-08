@@ -17,7 +17,7 @@ import type { Process } from "@/types/masters";
 import { MASTER_META } from "../master-config";
 import { departmentOptions, nameById } from "../options";
 import { useMasterForm } from "../use-master-form";
-import { MasterFormDialog } from "./master-form-dialog";
+import { FormDialog } from "@/components/forms/form-dialog";
 import { SimpleMasterPage, type SimpleMasterFormProps } from "./simple-master-page";
 
 const META = MASTER_META.processes;
@@ -165,7 +165,7 @@ function ProcessForm({ item, onClose, onSaved }: SimpleMasterFormProps<Process>)
   const control = form.control;
 
   return (
-    <MasterFormDialog open onClose={onClose} title={item ? "工程の編集" : "工程の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
+    <FormDialog open onClose={onClose} title={item ? "工程の編集" : "工程の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
       <TextField control={control} name="code" label="工程コード" required inputClassName="num uppercase" maxLength={10} description="半角英数字。重複はできません" />
       <TextField control={control} name="name" label="工程名" required placeholder="例：旋盤加工" />
       <SelectField control={control} name="departmentId" label="担当部門" required options={departmentOptions(db, "production", item?.departmentId)} description="区分が「製造」の部門から選びます" />
@@ -173,6 +173,6 @@ function ProcessForm({ item, onClose, onSaved }: SimpleMasterFormProps<Process>)
       <NumberField control={control} name="sortOrder" label="並び順" required maxDecimals={0} description="小さい順に一覧や選択肢へ並びます" />
       <SwitchField control={control} name="active" label="状態" description="無効にすると、製品の標準工程で選べなくなります" />
       <TextareaField control={control} name="description" label="説明" className="sm:col-span-2" placeholder="使う設備や作業の内容" />
-    </MasterFormDialog>
+    </FormDialog>
   );
 }

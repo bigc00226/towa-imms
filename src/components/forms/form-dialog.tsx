@@ -7,10 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from "@/lib/utils";
 
 /**
- * 項目の少ないマスタの登録・編集ダイアログ。
+ * 入力ダイアログ（項目の少ないマスタの登録・編集、引当・入荷など）。
  * 入力途中で閉じようとしたら（キャンセル・Esc・外側のクリック）、破棄してよいか確かめる。
  */
-export function MasterFormDialog({
+export function FormDialog({
   open,
   onClose,
   title,
@@ -20,6 +20,7 @@ export function MasterFormDialog({
   onSubmit,
   submitLabel,
   wide = false,
+  size,
   children,
 }: {
   open: boolean;
@@ -31,6 +32,8 @@ export function MasterFormDialog({
   onSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;
   submitLabel: string;
   wide?: boolean;
+  /** 幅（wide より優先）。明細の表を載せるときは xl */
+  size?: "default" | "wide" | "xl";
   children: React.ReactNode;
 }) {
   const confirm = useConfirm();
@@ -44,7 +47,7 @@ export function MasterFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && void requestClose()}>
-      <DialogContent className={cn("max-h-[calc(100dvh-2rem)] overflow-y-auto", wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
+      <DialogContent className={cn("max-h-[calc(100dvh-2rem)] overflow-y-auto", { default: "sm:max-w-lg", wide: "sm:max-w-2xl", xl: "sm:max-w-4xl" }[size ?? (wide ? "wide" : "default")])}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}

@@ -77,3 +77,29 @@ export function nameById<T extends { id: ID; name: string }>(items: readonly T[]
   if (!id) return "";
   return items.find((i) => i.id === id)?.name ?? "";
 }
+
+export function customerOptions(db: Database, ...keep: (ID | null | undefined)[]): ComboboxOption[] {
+  return keepOrActive(db.customers, keep)
+    .slice()
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((c) => ({ value: c.id, label: `${c.name}${suffix(c.active)}`, description: c.code }));
+}
+
+/** 製品の選択肢（分類ごと） */
+export function productOptions(db: Database, keep: readonly (ID | null | undefined)[] = []): ComboboxOption[] {
+  return keepOrActive(db.products, keep)
+    .slice()
+    .sort((a, b) => a.category.localeCompare(b.category, "ja") || a.code.localeCompare(b.code))
+    .map((p) => ({ value: p.id, label: `${p.name}${suffix(p.active)}`, description: p.code, group: p.category || "その他" }));
+}
+
+/** 材料の選択肢。仕入先を指定すると、その仕入先が主仕入先の材料を先に並べる */
+export function materialOptionsForSupplier(db: Database, supplierId: ID | null | undefined, keep: readonly (ID | null | undefined)[] = []): ComboboxOption[] {
+  const options = materialOptions(db, keep);
+  if (!supplierId) return options;
+  const own = new Set(db.materials.filter((m) => m.supplierId === supplierId).map((m) => m.id));
+  return [
+    ...options.filter((o) => own.has(o.value)).map((o) => ({ ...o, group: "この仕入先の材料" })),
+    ...options.filter((o) => !own.has(o.value)).map((o) => ({ ...o, group: `その他の材料（${o.group}）` })),
+  ];
+}

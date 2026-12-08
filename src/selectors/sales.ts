@@ -1,7 +1,9 @@
-import { roundQty } from "@/lib/calculations/money";
-import type { ID } from "@/types/common";
-import type { Database } from "@/types/database";
+import { calcDocumentTotals, type DocumentTotals } from "@/lib/calculations/documents";
+import { lineAmount, roundQty, taxAmount } from "@/lib/calculations/money";
+import type { ID, ISODate } from "@/types/common";
+import type { Database, RoundingMode } from "@/types/database";
 import type { SalesOrder, SalesOrderLine, SalesOrderStatus } from "@/types/transactions";
+import { memoByDb } from "./memo";
 import { openProductionQtyForLine } from "./production";
 
 /** 受注明細ごとの出荷済数（出荷済みの出荷伝票の合計） */
@@ -96,4 +98,87 @@ export function buildShippedIndex(db: Pick<Database, "shipments">): Map<ID, numb
 /** 受注明細のうち、確定納期を過ぎても出荷が終わっていないもの */
 export function isLineDelayed(line: SalesOrderLine, shippedQty: number, today: string): boolean {
   return line.confirmedDate < today && shippedQty < line.quantity;
+}
+
+/* ───────── 一覧・入力画面用の集計 ───────── */
+
+/** 見積ごとの金額（税抜・原価・粗利・税込） */
+export const quotationTotals = memoByDb((db: Database): Map<ID, DocumentTotals> => {
+  return new Map(db.quotations.map((q) => [q.id, calcDocumentTotals(q.lines, q.taxRate, db.settings.taxRounding)]));
+});
+
+export interface SalesOrderRow {
+  order: SalesOrder;
+  status: SalesOrderStatus;
+  totals: DocumentTotals;
+  /** 受注数の合計と出荷済数の合計（進み具合の表示用） */
+  orderedQty: number;
+  shippedQty: number;
+  /** 未出荷分の金額（税抜。取消は 0） */
+  openAmount: number;
+  /** 出荷が終わっていない明細のいちばん早い確定納期 */
+  nextDue: ISODate | null;
+  /** 確定納期を過ぎて出荷が終わっていない明細がある */
+  delayed: boolean;
+}
+
+/** 受注一覧の行（ステータス・金額・納期をまとめて求める） */
+export const salesOrderRows = memoByDb((db: Database, today: ISODate): SalesOrderRow[] => {
+  const shipped = buildShippedIndex(db);
+  return db.salesOrders.map((order) => {
+    let orderedQty = 0;
+    let shippedQty = 0;
+    let openAmount = 0;
+    let nextDue: ISODate | null = null;
+    let delayed = false;
+    for (const l of order.lines) {
+      const s = shipped.get(l.id) ?? 0;
+      orderedQty += l.quantity;
+      shippedQty += Math.min(s, l.quantity);
+      if (!order.cancelled && s < l.quantity) {
+        openAmount += lineAmount(l.quantity - s, l.unitPrice);
+        if (!nextDue || l.confirmedDate < nextDue) nextDue = l.confirmedDate;
+        if (l.confirmedDate < today) delayed = true;
+      }
+    }
+    return {
+      order,
+      status: salesOrderStatus(db, order),
+      totals: calcDocumentTotals(order.lines, order.taxRate, db.settings.taxRounding),
+      orderedQty: roundQty(orderedQty),
+      shippedQty: roundQty(shippedQty),
+      openAmount,
+      nextDue,
+      delayed,
+    };
+  });
+});
+
+export interface LastPrice {
+  unitPrice: number;
+  orderDate: ISODate;
+  orderNumber: string;
+}
+
+/** 顧客×製品ごとの直近の受注単価（入力画面で「前回単価」として出す） */
+export const lastOrderPrices = memoByDb((db: Database): Map<string, LastPrice> => {
+  const map = new Map<string, LastPrice>();
+  for (const o of db.salesOrders) {
+    if (o.cancelled) continue;
+    for (const l of o.lines) {
+      const key = `${o.customerId}:${l.productId}`;
+      const cur = map.get(key);
+      if (!cur || o.orderDate > cur.orderDate || (o.orderDate === cur.orderDate && o.number > cur.orderNumber)) {
+        map.set(key, { unitPrice: l.unitPrice, orderDate: o.orderDate, orderNumber: o.number });
+      }
+    }
+  }
+  return map;
+});
+
+/** 受注のうち、まだ出荷していない分の金額（税込）。与信の使用額に入る */
+export function backlogAmount(lines: readonly { quantity: number; unitPrice: number; shippedQty: number }[], taxRate: number, rounding: RoundingMode): number {
+  let open = 0;
+  for (const l of lines) open += Math.max(0, l.quantity - l.shippedQty) * l.unitPrice;
+  return open > 0 ? open + taxAmount(open, taxRate, rounding) : 0;
 }

@@ -60,9 +60,38 @@ export function createContext(userId: ID | null, now = new Date()): ServiceConte
   return { now, userId, newId: uuid };
 }
 
-/** 条件を満たさなければ DomainError を投げる */
-export function ensure(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new DomainError(message);
+/** 条件を満たさなければ DomainError を投げる（field は原因の入力項目。フォームではその欄にメッセージを出す） */
+export function ensure(condition: unknown, message: string, field?: string): asserts condition {
+  if (!condition) throw new DomainError(message, { field });
+}
+
+/**
+ * 参照先（顧客・製品・社員など）が存在し、有効であることを確かめる。
+ * keep に含まれる ID（更新前から選ばれていたもの）は、その後に無効になっていてもよい。
+ */
+export function ensureRef(
+  items: readonly { id: ID; active: boolean; name?: string }[],
+  id: ID | null | undefined,
+  label: string,
+  field: string,
+  keep?: ID | null | ReadonlySet<ID>,
+  /** 無効だったときのメッセージ（省略すると「〇〇は無効になっています」） */
+  inactiveMessage?: (name: string) => string,
+): void {
+  if (!id) return;
+  const item = items.find((i) => i.id === id);
+  if (!item) throw new DomainError(`${label}が見つかりません。選び直してください`, { field });
+  const kept = keep instanceof Set ? keep.has(id) : keep === id;
+  if (item.active || kept) return;
+  const name = item.name ?? id;
+  throw new DomainError(inactiveMessage ? inactiveMessage(name) : `${label}「${name}」は無効になっています。別の${label}を選んでください`, { field });
+}
+
+/** 小数を使わない単位（個・本など）の数量が整数であることを確かめる */
+export function ensureUnitQuantity(db: Pick<Database, "units">, unitId: ID, quantity: number, label: string, field: string): void {
+  const unit = db.units.find((u) => u.id === unitId);
+  if (!unit || unit.allowDecimal) return;
+  ensure(Math.abs(quantity - Math.round(quantity)) < 1e-9, `${label}は整数で入力してください（単位：${unit.name}）`, field);
 }
 
 export function nowISO(ctx: ServiceContext): ISODateTime {

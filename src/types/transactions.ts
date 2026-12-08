@@ -106,6 +106,8 @@ export interface PurchaseOrder extends Audited {
   /** 手配元の生産指示 */
   productionOrderId: ID | null;
   note: string;
+  /** 取消理由（取り消したとき） */
+  cancelReason?: string;
 }
 
 export interface Receipt extends Audited {

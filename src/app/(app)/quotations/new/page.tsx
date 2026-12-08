@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView, DetailSkeleton } from "@/components/common/client-view";
+import { QuotationNewView } from "@/components/sales/quotations/quotation-views";
 
-export const metadata: Metadata = { title: "見積登録" };
+export const metadata: Metadata = { title: "見積の新規登録" };
 
 export default function Page() {
-  return <PagePlaceholder title="見積登録" phase={4} />;
+  return (
+    <ClientView fallback={<DetailSkeleton />}>
+      <QuotationNewView />
+    </ClientView>
+  );
 }

@@ -1,12 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ShoppingCart } from "lucide-react";
 import { DescriptionList, RecordNotFound } from "@/components/common/detail-parts";
 import { RelatedTable } from "@/components/common/related-table";
 import { Stat, StatGrid } from "@/components/common/stat";
 import { StatusBadge } from "@/components/common/status-badge";
 import { Panel } from "@/components/dashboard/panel";
 import { PageHeader } from "@/components/layout/page-header";
+import { purchaseHref } from "@/components/purchasing/material-needs";
+import { Button } from "@/components/ui/button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { roundQty } from "@/lib/calculations/money";
 import { formatDate, formatDateTime, formatNumber, formatQty, formatYen } from "@/lib/formatting";
@@ -89,6 +93,16 @@ function MaterialDetail({ material }: { material: Material }) {
     <MasterDetailShell
       collection="materials"
       item={material}
+      extraActions={
+        material.active ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={purchaseHref([{ materialId: material.id, quantity: material.reorderQty }])}>
+              <ShoppingCart className="size-3.5" />
+              発注する
+            </Link>
+          </Button>
+        ) : undefined
+      }
       subtitle={<span>{[material.grade, material.spec].filter(Boolean).join("・")}</span>}
       stats={
         <StatGrid>
@@ -151,6 +165,8 @@ function MaterialDetail({ material }: { material: Material }) {
                   getKey={(r) => r.line.id}
                   href={(r) => `/purchasing/${r.po.id}`}
                   empty="未入荷の発注はありません"
+                  moreHref={`/purchasing/backorders?material=${material.id}`}
+                  moreLabel="発注残一覧で見る"
                   columns={[
                     { header: "発注番号", cell: (r) => <span className="num font-medium">{r.po.number}</span> },
                     { header: "仕入先", cell: (r) => <span className="line-clamp-1">{nameById(db.suppliers, r.po.supplierId)}</span>, hideBelow: "md" },

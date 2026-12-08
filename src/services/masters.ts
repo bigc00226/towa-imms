@@ -17,7 +17,7 @@ import type { Audited, ID } from "@/types/common";
 import type { Database, MasterCollection } from "@/types/database";
 import { END_OF_MONTH, type LocationKind } from "@/types/masters";
 import type { EntityType } from "@/types/transactions";
-import { diffFields, DomainError, ensure, getOrThrow, newAudited, parseInput, touch, writeAudit, type Service } from "./core";
+import { diffFields, DomainError, ensure, ensureRef, getOrThrow, newAudited, parseInput, touch, writeAudit, type Service } from "./core";
 
 /**
  * マスタの登録・更新・削除・有効／無効の切り替え。
@@ -62,20 +62,6 @@ function standardDisplay(key: string, value: unknown): string {
   if (typeof value === "number") return value.toLocaleString("ja-JP", { maximumFractionDigits: 4 });
   if (Array.isArray(value)) return JSON.stringify(value);
   return String(value);
-}
-
-/** 参照先が存在し、有効であることを確かめる（previous と同じなら無効でもよい） */
-function ensureRef(
-  items: readonly { id: ID; active: boolean }[],
-  id: ID | null,
-  label: string,
-  field: string,
-  previous?: ID | null,
-): void {
-  if (!id) return;
-  const item = items.find((i) => i.id === id);
-  if (!item) throw new DomainError(`${label}が見つかりません。選び直してください`, { field });
-  if (!item.active && id !== previous) throw new DomainError(`${label}「${"name" in item ? String(item.name) : id}」は無効になっています。別の${label}を選んでください`, { field });
 }
 
 function nameOfId(items: readonly { id: ID; name: string; code?: string }[], id: unknown): string {

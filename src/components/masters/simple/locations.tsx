@@ -16,7 +16,7 @@ import type { Location, LocationKind } from "@/types/masters";
 import { nameById } from "../options";
 import { useMasterForm } from "../use-master-form";
 import { LOCATION_KIND_LABEL } from "./labels";
-import { MasterFormDialog } from "./master-form-dialog";
+import { FormDialog } from "@/components/forms/form-dialog";
 import { SimpleMasterPage, type SimpleMasterFormProps } from "./simple-master-page";
 
 const KINDS: LocationKind[] = ["material", "product", "wip"];
@@ -118,7 +118,7 @@ function LocationForm({ item, onClose, onSaved }: SimpleMasterFormProps<Location
   const inUse = useDb((db) => (item ? masterUsageOf(db, "locations", item.id).length > 0 : false));
 
   return (
-    <MasterFormDialog open onClose={onClose} title={item ? "保管場所の編集" : "保管場所の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
+    <FormDialog open onClose={onClose} title={item ? "保管場所の編集" : "保管場所の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
       <TextField control={control} name="code" label="保管場所コード" required inputClassName="num uppercase" maxLength={10} description="半角英数字。例：WH1-A" />
       <TextField control={control} name="name" label="保管場所名" required placeholder="例：第1倉庫 材料棚A" />
       <SelectField
@@ -132,6 +132,6 @@ function LocationForm({ item, onClose, onSaved }: SimpleMasterFormProps<Location
       />
       <SwitchField control={control} name="active" label="状態" description="無効にすると、入出庫の保管場所として選べなくなります" />
       <TextareaField control={control} name="note" label="備考" className="sm:col-span-2" />
-    </MasterFormDialog>
+    </FormDialog>
   );
 }

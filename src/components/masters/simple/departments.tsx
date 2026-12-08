@@ -16,7 +16,7 @@ import type { Department } from "@/types/masters";
 import { MASTER_META } from "../master-config";
 import { useMasterForm } from "../use-master-form";
 import { countBy, DEPARTMENT_KIND_LABEL } from "./labels";
-import { MasterFormDialog } from "./master-form-dialog";
+import { FormDialog } from "@/components/forms/form-dialog";
 import { SimpleMasterPage, type SimpleMasterFormProps } from "./simple-master-page";
 
 const META = MASTER_META.departments;
@@ -137,7 +137,7 @@ function DepartmentForm({ item, onClose, onSaved }: SimpleMasterFormProps<Depart
   const hasProcesses = item ? db.processes.some((p) => p.departmentId === item.id) : false;
 
   return (
-    <MasterFormDialog open onClose={onClose} title={item ? "部門の編集" : "部門の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
+    <FormDialog open onClose={onClose} title={item ? "部門の編集" : "部門の新規登録"} dirty={dirty} submitting={submitting} onSubmit={submit} submitLabel={item ? "更新する" : "登録する"}>
       <TextField control={control} name="code" label="部門コード" required inputClassName="num uppercase" maxLength={10} description="半角英数字。重複はできません" />
       <TextField control={control} name="name" label="部門名" required placeholder="例：機械加工課" />
       <SelectField
@@ -153,6 +153,6 @@ function DepartmentForm({ item, onClose, onSaved }: SimpleMasterFormProps<Depart
       />
       <NumberField control={control} name="sortOrder" label="並び順" required maxDecimals={0} description="小さい順に一覧や選択肢へ並びます" />
       <SwitchField control={control} name="active" label="状態" description="無効にすると、社員や工程の所属先として選べなくなります" />
-    </MasterFormDialog>
+    </FormDialog>
   );
 }
