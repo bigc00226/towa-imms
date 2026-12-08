@@ -22,6 +22,12 @@ const SCREENS = NAV_GROUPS.flatMap((group) =>
 /** 1つの区分で出す件数の上限 */
 const LIMIT = 6;
 
+/** 検索語（正規化済み）に合う画面。メニューの並び順のまま返す */
+function matchScreens(q: string) {
+  const words = q.split(" ").filter(Boolean);
+  return words.length === 0 ? SCREENS : SCREENS.filter((s) => words.every((w) => s.text.includes(w)));
+}
+
 /** 画面名・伝票番号・取引先名・品名・社員名から目的の画面へ移動する（Ctrl+K） */
 export function GlobalSearch() {
   const router = useRouter();
@@ -44,10 +50,7 @@ export function GlobalSearch() {
   }, [setOpen]);
 
   const q = normalizeQuery(deferred);
-  const screens = useMemo(() => {
-    const words = q.split(" ").filter(Boolean);
-    return words.length === 0 ? SCREENS : SCREENS.filter((s) => words.every((w) => s.text.includes(w)));
-  }, [q]);
+  const screens = useMemo(() => matchScreens(q), [q]);
   const records = useMemo(() => (db && q ? searchEntries(searchIndex(db), q, LIMIT) : []), [db, q]);
 
   const changeOpen = (value: boolean) => {
@@ -58,6 +61,18 @@ export function GlobalSearch() {
   const go = (href: string) => {
     changeOpen(false);
     router.push(href);
+  };
+
+  // 候補の表示は入力より少し遅れて追いつく（useDeferredValue）。入力の直後（貼り付けてすぐなど）に
+  // Enter を押すと、前の検索語の先頭の候補（ダッシュボードなど）が開いてしまうので、
+  // 表示が追いついていないときは、今の入力で先頭の候補を求めて開く
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const current = normalizeQuery(query);
+    if (current === q) return;
+    event.preventDefault();
+    const href = matchScreens(current)[0]?.item.href ?? (db && current ? searchEntries(searchIndex(db), current, LIMIT)[0]?.entries[0]?.href : undefined);
+    if (href) go(href);
   };
 
   const screenGroups = NAV_GROUPS.map((group) => ({ group, items: screens.filter((s) => s.group.id === group.id) })).filter((g) => g.items.length > 0);
@@ -76,7 +91,7 @@ export function GlobalSearch() {
       </Button>
       <CommandDialog open={open} onOpenChange={changeOpen} className="sm:max-w-xl" title="全体検索" description="画面名・伝票番号・取引先名・品名・社員名で検索できます">
         {/* この版の CommandDialog は中身を Command で包まないため、ここで包む。絞り込みは自前で行う */}
-        <Command shouldFilter={false} value={selected} onValueChange={(value) => setSelection({ q, value })}>
+        <Command shouldFilter={false} value={selected} onValueChange={(value) => setSelection({ q, value })} onKeyDown={onKeyDown}>
           <CommandInput value={query} onValueChange={setQuery} placeholder="画面名・伝票番号・取引先名・品名・社員名を入力" />
           <CommandList className="max-h-[min(70vh,480px)]">
             <CommandEmpty>「{query.trim()}」に該当するものがありません</CommandEmpty>

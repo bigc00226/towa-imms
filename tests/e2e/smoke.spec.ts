@@ -62,10 +62,14 @@ test.describe("レイアウト", () => {
     const errors = collectErrors(page);
     await page.goto("/dashboard");
     await waitForApp(page);
+    // 入力の直後に Enter を押しても、入力した語の候補が開くこと（遅い端末を CPU の低速化で再現する）
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
     await page.keyboard.press("Control+k");
     await page.getByPlaceholder("画面名・伝票番号・取引先名・品名・社員名を入力").fill("棚卸");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/inventory\/stocktaking$/);
+    await expect(page).toHaveURL(/\/inventory\/stocktaking$/, { timeout: 15_000 });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     expect(errors).toEqual([]);
   });
 
