@@ -166,3 +166,11 @@ export function firstIssue(error: z.ZodError): FirstIssue {
   const issue = error.issues[0];
   return { message: issue?.message ?? "入力内容に誤りがあります", path: (issue?.path ?? []).map(String).join(".") };
 }
+
+/** 伝票の取消（理由は必須）。出荷・売上・請求などで共通 */
+export const cancelWithReasonSchema = z.object({
+  id: refId("伝票"),
+  reason: requiredText("取消理由", 200),
+});
+
+export type CancelWithReasonInput = z.output<typeof cancelWithReasonSchema>;

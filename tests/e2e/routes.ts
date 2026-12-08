@@ -78,6 +78,8 @@ export const UNKNOWN_ID_ROUTES = [
   "/sales/unknown-id",
   "/invoices/unknown-id",
   "/payments/unknown-id",
+  "/payments/unknown-id/edit",
+  "/print/invoice/unknown-id",
   "/masters/customers/unknown-id",
   "/masters/customers/unknown-id/edit",
   "/masters/suppliers/unknown-id",

@@ -35,3 +35,18 @@ export function describePaymentTerm(term: Pick<PaymentTerm, "closingDay" | "paym
   const pay = term.paymentDay === END_OF_MONTH ? "末日" : `${term.paymentDay}日`;
   return `${closing}締め ${month}${pay}払い`;
 }
+
+/** 締日が一致する顧客か（末日締めは月末の日付と一致） */
+export function closingDayMatches(closingDay: number, closingDate: ISODate): boolean {
+  const d = parseISO(closingDate);
+  return toISODate(dayInMonth(d.getFullYear(), d.getMonth(), closingDay)) === closingDate;
+}
+
+/** 今日までで直近の締日（例：20日締めで 12/8 → 11/20、12/20 → 12/20） */
+export function latestClosingDate(today: ISODate, closingDay: number): ISODate {
+  const d = parseISO(today);
+  const thisMonth = toISODate(dayInMonth(d.getFullYear(), d.getMonth(), closingDay));
+  if (thisMonth <= today) return thisMonth;
+  const prev = addMonths(new Date(d.getFullYear(), d.getMonth(), 1), -1);
+  return toISODate(dayInMonth(prev.getFullYear(), prev.getMonth(), closingDay));
+}

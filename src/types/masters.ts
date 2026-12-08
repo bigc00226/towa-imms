@@ -10,7 +10,7 @@ export interface Department extends Audited {
   active: boolean;
 }
 
-export const EMPLOYMENT_TYPES = ["正社員", "契約社員", "パート", "嘱託"] as const;
+export const EMPLOYMENT_TYPES = ["正社員", "契約社員", "パート", "嘱託", "役員"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
 export interface Employee extends Audited {

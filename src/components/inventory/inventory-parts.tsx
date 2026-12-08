@@ -168,7 +168,7 @@ export function ItemStockSheet({ itemType, itemId, onClose, suggestedQty }: { it
   const item = itemOf(db, itemType, itemId);
   return (
     <Sheet open={Boolean(item)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md">
+      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="border-b">
           <SheetTitle>{item?.name ?? ""}</SheetTitle>
           <SheetDescription>{item ? `${ITEM_TYPE_LABEL[itemType]}の在庫の内訳と操作` : ""}</SheetDescription>

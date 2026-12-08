@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dateText, numberValue, optionalText, refId, requiredText } from "./common";
+import { dateText, numberValue, optionalText, refId } from "./common";
 import { MAX_DOCUMENT_LINES } from "./sales";
 
 /**
@@ -68,9 +68,5 @@ export const confirmSalesSchema = z.object({
 
 export type ConfirmSalesInput = z.output<typeof confirmSalesSchema>;
 
-export const cancelWithReasonSchema = z.object({
-  id: refId("伝票"),
-  reason: requiredText("取消理由", 200),
-});
-
-export type CancelWithReasonInput = z.output<typeof cancelWithReasonSchema>;
+/** 取消（理由は必須）。出荷・売上・請求で共通 */
+export { cancelWithReasonSchema, type CancelWithReasonInput } from "./common";

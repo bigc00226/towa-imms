@@ -55,7 +55,7 @@ interface EmployeeRow {
 
 /** 社員（id は業務データから参照するため固定） */
 const EMPLOYEE_ROWS: EmployeeRow[] = [
-  { id: "emp-001", code: "1001", name: "東 和彦", kana: "アズマ カズヒコ", dept: DEPT.executive, position: "代表取締役", type: "正社員", hireDate: "1996-04-01", mail: "k.azuma", ext: "100", hourlyCost: 6500 },
+  { id: "emp-001", code: "1001", name: "東 和彦", kana: "アズマ カズヒコ", dept: DEPT.executive, position: "代表取締役", type: "役員", hireDate: "1996-04-01", mail: "k.azuma", ext: "100", hourlyCost: 6500 },
   { id: "emp-002", code: "1012", name: "田中 健一", kana: "タナカ ケンイチ", dept: DEPT.admin, position: "部長", type: "正社員", hireDate: "2003-04-01", mail: "k.tanaka", ext: "110", hourlyCost: 4200 },
   { id: "emp-003", code: "1045", name: "森 早苗", kana: "モリ サナエ", dept: DEPT.admin, position: "主任", type: "正社員", hireDate: "2011-04-01", mail: "s.mori", ext: "111", hourlyCost: 3100 },
   { id: "emp-004", code: "1018", name: "山本 直樹", kana: "ヤマモト ナオキ", dept: DEPT.sales, position: "部長", type: "正社員", hireDate: "2005-04-01", mail: "n.yamamoto", ext: "200", hourlyCost: 4300 },

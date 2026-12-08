@@ -86,6 +86,12 @@ export const INVOICE_STATUS: StatusMap<InvoiceStatus | "overdue"> = {
   overdue: { label: "期限超過", tone: "danger" },
 };
 
+/** 入金の消込の状況 */
+export const PAYMENT_ALLOCATION: StatusMap<"done" | "partial"> = {
+  done: { label: "消込済み", tone: "success" },
+  partial: { label: "未消込あり", tone: "warning" },
+};
+
 export const STOCKTAKE_STATUS: StatusMap<StocktakeStatus> = {
   counting: { label: "棚卸中", tone: "progress" },
   confirmed: { label: "確定", tone: "success" },

@@ -33,7 +33,7 @@ function roundTo5(minutes: number): number {
 
 /** 勤怠の対象者（役員は勤怠管理の対象外） */
 function attendanceTargets(sim: SimContext): Employee[] {
-  return sim.db.employees.filter((e) => e.active && e.departmentId !== DEPT.executive);
+  return sim.db.employees.filter((e) => e.active && e.employmentType !== "役員");
 }
 
 /** 平日の勤務予定（休暇・遅刻・早退・残業） */

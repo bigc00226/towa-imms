@@ -197,6 +197,7 @@ export function SelectField<T extends FieldValues>({
   nullable = false,
   noneLabel = "（指定なし）",
   numeric = false,
+  onValueChange,
   ...props
 }: FieldBaseProps<T> & {
   options: readonly SelectOption[];
@@ -205,6 +206,8 @@ export function SelectField<T extends FieldValues>({
   noneLabel?: string;
   /** 値を数値として扱う */
   numeric?: boolean;
+  /** 選んだときに呼ぶ（ほかの欄の連動用） */
+  onValueChange?: (value: string | null) => void;
 }) {
   const groups = [...new Set(options.map((o) => o.group ?? ""))];
   return (
@@ -215,7 +218,10 @@ export function SelectField<T extends FieldValues>({
         return (
           <Select
             value={value}
-            onValueChange={(v) => field.onChange(v === NONE ? null : numeric ? Number(v) : v)}
+            onValueChange={(v) => {
+              field.onChange(v === NONE ? null : numeric ? Number(v) : v);
+              onValueChange?.(v === NONE ? null : v);
+            }}
             disabled={props.disabled}
             name={field.name}
           >
@@ -299,13 +305,17 @@ export function ComboboxField<T extends FieldValues>({
   );
 }
 
-export function DateField<T extends FieldValues>(props: FieldBaseProps<T> & { min?: string; max?: string }) {
-  const { min, max, ...rest } = props;
+export function DateField<T extends FieldValues>(props: FieldBaseProps<T> & { min?: string; max?: string; onValueChange?: (value: string) => void }) {
+  const { min, max, onValueChange, ...rest } = props;
   return (
     <FormField {...rest}>
       {(field, a) => (
         <Input
           {...field}
+          onChange={(e) => {
+            field.onChange(e);
+            onValueChange?.(e.target.value);
+          }}
           value={(field.value as string | null | undefined) ?? ""}
           id={a.id}
           type="date"
@@ -321,7 +331,7 @@ export function DateField<T extends FieldValues>(props: FieldBaseProps<T> & { mi
   );
 }
 
-export function TimeField<T extends FieldValues>(props: FieldBaseProps<T>) {
+export function TimeField<T extends FieldValues>({ step = 300, ...props }: FieldBaseProps<T> & { step?: number }) {
   return (
     <FormField {...props}>
       {(field, a) => (
@@ -330,7 +340,7 @@ export function TimeField<T extends FieldValues>(props: FieldBaseProps<T>) {
           value={(field.value as string | null | undefined) ?? ""}
           id={a.id}
           type="time"
-          step={300}
+          step={step}
           disabled={props.disabled}
           aria-invalid={a.invalid || undefined}
           aria-describedby={a.describedBy}

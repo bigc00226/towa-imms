@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useDb, useDbStore } from "@/stores/db-store";
 import type { CompanyProfile } from "@/types/database";
 import type { Database } from "@/types/database";
-import type { ProductionOrder, PurchaseOrder, Quotation, Shipment } from "@/types/transactions";
+import type { Invoice, ProductionOrder, PurchaseOrder, Quotation, Shipment } from "@/types/transactions";
 import { roundQty } from "@/lib/calculations/money";
 import { formatDuration } from "@/lib/calculations/time";
 import { PRIORITY } from "@/lib/status";
@@ -26,6 +26,7 @@ const DOCS = {
   "purchase-order": { label: "注文書", back: (id: string) => `/purchasing/${id}`, list: "/purchasing", listLabel: "発注一覧" },
   "production-order": { label: "製造指示書", back: (id: string) => `/production/${id}`, list: "/production", listLabel: "生産指示一覧" },
   "delivery-note": { label: "納品書", back: (id: string) => `/shipments/${id}`, list: "/shipments", listLabel: "出荷一覧" },
+  invoice: { label: "請求書", back: (id: string) => `/invoices/${id}`, list: "/invoices", listLabel: "請求一覧" },
 } as const;
 type DocType = keyof typeof DOCS;
 
@@ -38,7 +39,8 @@ type PrintRecord =
   | { doc: "quotation"; record: Quotation }
   | { doc: "purchase-order"; record: PurchaseOrder }
   | { doc: "production-order"; record: ProductionOrder }
-  | { doc: "delivery-note"; record: Shipment };
+  | { doc: "delivery-note"; record: Shipment }
+  | { doc: "invoice"; record: Invoice };
 
 /** 帳票の元になる伝票。業務データの中のオブジェクトをそのまま返す（同じ入力に同じ参照） */
 function findRecord(db: Database, doc: string, id: string): PrintRecord["record"] | undefined {
@@ -51,6 +53,8 @@ function findRecord(db: Database, doc: string, id: string): PrintRecord["record"
       return db.productionOrders.find((p) => p.id === id);
     case "delivery-note":
       return db.shipments.find((s) => s.id === id);
+    case "invoice":
+      return db.invoices.find((i) => i.id === id);
     default:
       return undefined;
   }
@@ -66,6 +70,9 @@ function cancelledMessage(doc: DocType, record: PrintRecord["record"]): { title:
   }
   if (doc === "delivery-note" && (record as Shipment).state === "cancelled") {
     return { title: "取り消した出荷の納品書は印刷できません", description: "出荷し直すときは、新しい出荷予定を登録してください。", label: "出荷の詳細へ" };
+  }
+  if (doc === "invoice" && (record as Invoice).state === "cancelled") {
+    return { title: "取り消した請求の請求書は印刷できません", description: "対象の売上は未請求に戻っています。請求書を作り直してください。", label: "請求の詳細へ" };
   }
   return null;
 }
@@ -101,6 +108,7 @@ export function PrintView() {
       {doc === "purchase-order" && <PurchaseOrderDocument po={record as PurchaseOrder} />}
       {doc === "production-order" && <ProductionOrderDocument order={record as ProductionOrder} />}
       {doc === "delivery-note" && <DeliveryNoteDocument shipment={record as Shipment} />}
+      {doc === "invoice" && <InvoiceDocument invoice={record as Invoice} />}
     </Toolbar>
   );
 }
@@ -306,7 +314,7 @@ function Terms({ items }: { items: { label: string; value: string }[] }) {
       {shown.map((i) => (
         <div key={i.label} className="contents">
           <dt className="text-neutral-600">{i.label}</dt>
-          <dd>{i.value}</dd>
+          <dd className="whitespace-pre-line">{i.value}</dd>
         </div>
       ))}
     </dl>
@@ -530,6 +538,114 @@ function DeliveryNoteDocument({ shipment: s }: { shipment: Shipment }) {
         </table>
       </div>
       <p className="mt-3 text-[8.5pt] text-neutral-600">※ 内容をご確認のうえ、受領印をお願いいたします。数量の相違・破損などがありましたら、担当までご連絡ください。</p>
+    </Sheet>
+  );
+}
+
+/* ───────── 請求書（適格請求書） ───────── */
+
+function InvoiceDocument({ invoice: inv }: { invoice: Invoice }) {
+  const db = useDbStore((st) => st.db);
+  const company = db.settings.company;
+  const customer = db.customers.find((c) => c.id === inv.customerId);
+  const term = db.paymentTerms.find((t) => t.id === customer?.paymentTermId);
+  const sales = inv.saleIds.map((id) => db.sales.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const rows = sales.flatMap((sale) => {
+    const shipment = db.shipments.find((sh) => sh.id === sale.shipmentId);
+    return sale.lines.map((l) => ({ key: l.id, date: sale.salesDate, slip: shipment?.number ?? sale.number, line: l, unit: nameById(db.units, db.products.find((p) => p.id === l.productId)?.unitId) }));
+  });
+  useDocumentTitle(`請求書_${inv.number}_${customer?.name ?? ""}`);
+  const blanks = Math.max(0, MIN_ROWS - rows.length);
+  const cell = "border border-neutral-400 px-2 py-1";
+  return (
+    <Sheet label={`請求書 ${inv.number}`}>
+      <DocHeader title="請求書" numberLabel="請求書番号" number={inv.number} dateLabel="請求日" date={inv.issueDate} extra={{ label: "締日", value: formatDate(inv.closingDate) }} />
+      <div className="flex items-start justify-between gap-8">
+        <div className="min-w-0 flex-1">
+          <p className="border-b border-neutral-800 pb-0.5 text-[14pt] font-bold">
+            {customer?.name}
+            <span className="ml-3 text-[11pt] font-normal">御中</span>
+          </p>
+          {customer?.contactName && (
+            <p className="mt-1 text-[9.5pt]">
+              {customer.contactDept && `${customer.contactDept}　`}
+              {customer.contactName} 様
+            </p>
+          )}
+          <p className="mt-4 text-[9.5pt]">毎度ありがとうございます。下記のとおりご請求申し上げます。</p>
+          <div className="mt-4 inline-flex items-baseline gap-6 border-b-2 border-neutral-800 pr-2 pb-1">
+            <span className="text-[11pt] font-bold">ご請求金額</span>
+            <span className="num text-[18pt] font-bold">{formatYen(inv.total)}</span>
+            <span className="text-[9pt]">（税込）</span>
+          </div>
+        </div>
+        <div>
+          <CompanyBlock company={company} personLabel="担当" />
+          {company.invoiceRegistrationNo && <p className="num mt-1 text-[9pt]">登録番号 {company.invoiceRegistrationNo}</p>}
+        </div>
+      </div>
+      <Terms
+        items={[
+          { label: "お支払期限", value: formatDate(inv.dueDate) },
+          { label: "お支払条件", value: term ? describePaymentTerm(term) : "" },
+          { label: "対象期間", value: sales.length > 0 ? `${formatDate(sales[0]!.salesDate)} 〜 ${formatDate(inv.closingDate)}` : "" },
+          { label: "お振込先", value: company.bankAccounts.join("\n") },
+        ]}
+      />
+      <table className="mt-5 w-full border-collapse text-[9.5pt]">
+        <thead>
+          <tr className="bg-neutral-100 whitespace-nowrap">
+            <th className={cn(cell, "w-20 font-normal")}>日付</th>
+            <th className={cn(cell, "w-28 font-normal")}>納品書番号</th>
+            <th className={cn(cell, "font-normal")}>品名</th>
+            <th className={cn(cell, "w-16 font-normal")}>数量</th>
+            <th className={cn(cell, "w-10 font-normal")}>単位</th>
+            <th className={cn(cell, "w-20 font-normal")}>単価</th>
+            <th className={cn(cell, "w-24 font-normal")}>金額</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className="break-inside-avoid">
+              <td className={cn(cell, "num text-center")}>{formatDate(r.date, "MM/dd")}</td>
+              <td className={cn(cell, "num")}>{r.slip}</td>
+              <td className={cell}>{r.line.itemName}</td>
+              <td className={cn(cell, "num text-right")}>{formatNumber(r.line.quantity, 3)}</td>
+              <td className={cn(cell, "text-center")}>{r.unit}</td>
+              <td className={cn(cell, "num text-right")}>{formatNumber(r.line.unitPrice, 2)}</td>
+              <td className={cn(cell, "num text-right")}>{formatNumber(r.line.amount)}</td>
+            </tr>
+          ))}
+          {Array.from({ length: blanks }, (_, i) => (
+            <tr key={`blank-${i}`} aria-hidden>
+              {Array.from({ length: 7 }, (__, j) => (
+                <td key={j} className={cn(cell, j === 0 && "h-[2.1em]")} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-3 flex items-start justify-between gap-6">
+        <p className="text-[8.5pt] text-neutral-600">消費税は請求書ごとに税率別の合計額から計算しています（端数{db.settings.taxRounding === "floor" ? "切り捨て" : db.settings.taxRounding === "ceil" ? "切り上げ" : "四捨五入"}）。</p>
+        <table className="w-80 shrink-0 border-collapse text-[9.5pt]">
+          <tbody>
+            <tr>
+              <th className="border border-neutral-400 bg-neutral-100 px-2 py-1 text-left font-normal">{inv.taxRate}%対象（税抜）</th>
+              <td className="num border border-neutral-400 px-2 py-1 text-right">{formatYen(inv.subtotal)}</td>
+            </tr>
+            <tr>
+              <th className="border border-neutral-400 bg-neutral-100 px-2 py-1 text-left font-normal">消費税（{inv.taxRate}%）</th>
+              <td className="num border border-neutral-400 px-2 py-1 text-right">{formatYen(inv.tax)}</td>
+            </tr>
+            <tr>
+              <th className="border border-neutral-400 bg-neutral-100 px-2 py-1 text-left font-bold">ご請求金額（税込）</th>
+              <td className="num border border-neutral-400 px-2 py-1 text-right font-bold">{formatYen(inv.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <Remarks note={inv.note} />
+      <p className="mt-3 text-[8.5pt] text-neutral-600">※ 恐れ入りますが、振込手数料は貴社にてご負担くださいますようお願いいたします。</p>
     </Sheet>
   );
 }
