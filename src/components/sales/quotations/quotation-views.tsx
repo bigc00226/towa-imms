@@ -278,7 +278,7 @@ function QuotationDetail({ quotation: q }: { quotation: Quotation }) {
                     <RecordMeta record={q} />
                   </div>
                 </section>
-                <div className="grid gap-4 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
                   <QuotationLinesTable quotation={q} className="xl:col-span-3" />
                   <TotalsSummary totals={totals} taxRate={q.taxRate} className="self-start" />
                 </div>

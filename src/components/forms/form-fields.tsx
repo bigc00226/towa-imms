@@ -63,15 +63,23 @@ export function FormField<T extends FieldValues>({
       render={({ field, fieldState }) => {
         const describedBy = [fieldState.error ? errId : null, description ? descId : null].filter(Boolean).join(" ") || undefined;
         return (
-          <Field data-invalid={fieldState.invalid || undefined} orientation={horizontal ? "horizontal" : "vertical"} className={cn("gap-1.5", className)}>
-            <FieldLabel htmlFor={id} className={cn("text-[13px] font-medium", hideLabel && "sr-only")}>
-              {label}
-              {required && (
-                <span className="text-xs font-normal text-destructive" aria-hidden>
-                  必須
-                </span>
-              )}
-            </FieldLabel>
+          <Field data-invalid={fieldState.invalid || undefined} orientation={horizontal ? "horizontal" : "vertical"} className={cn("gap-1.5", hideLabel && "relative", className)}>
+            {hideLabel ? (
+              // 見出しを画面に出さない欄（明細の表の中など）。Field は直下の .sr-only の幅を auto に戻すため、
+              // 欄（relative）を基準に置き、表の横スクロールの枠の外へはみ出さないようにする
+              <label htmlFor={id} className="sr-only">
+                {label}
+              </label>
+            ) : (
+              <FieldLabel htmlFor={id} className="text-[13px] font-medium">
+                {label}
+                {required && (
+                  <span className="text-xs font-normal text-destructive" aria-hidden>
+                    必須
+                  </span>
+                )}
+              </FieldLabel>
+            )}
             {children(field, { id, invalid: fieldState.invalid, describedBy }, fieldState)}
             {description && (
               <FieldDescription id={descId} className="text-xs">

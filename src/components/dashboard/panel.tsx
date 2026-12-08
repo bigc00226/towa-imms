@@ -29,8 +29,8 @@ export function Panel({
 }) {
   return (
     <section id={id} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", className)} aria-label={title}>
-      <header className="flex items-start justify-between gap-2 border-b px-4 py-2.5">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5 border-b px-4 py-2.5">
+        <div className="min-w-0 flex-[1_1_14rem]">
           <h2 className="text-sm font-semibold text-foreground">{title}</h2>
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>

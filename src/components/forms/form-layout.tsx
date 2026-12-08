@@ -30,14 +30,15 @@ export function FormSection({
   const grid = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-2 lg:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4" }[columns];
   return (
     <section className={cn("rounded-lg border bg-card", className)} aria-label={title}>
-      <header className="flex items-start justify-between gap-3 border-b px-4 py-2.5">
-        <div>
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b px-4 py-2.5">
+        {/* 幅が足りないときは、説明を細くせずに操作ボタンを下の行へ回す */}
+        <div className="min-w-0 flex-[1_1_16rem]">
           <h2 className="text-sm font-semibold">{title}</h2>
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
         {actions}
       </header>
-      <div className={cn("grid gap-x-4 gap-y-4 p-4", grid)}>{children}</div>
+      <div className={cn("grid grid-cols-1 gap-x-4 gap-y-4 p-4", grid)}>{children}</div>
     </section>
   );
 }
@@ -94,9 +95,11 @@ export function FormActions({
     else router.back();
   };
   return (
-    <div className="no-print sticky bottom-0 z-10 -mx-4 mt-4 flex items-center justify-between gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
+    // 画面の左右の余白（main の px-3／md:px-6）と同じだけ外へ広げ、帯を画面の端までにする
+    <div className="no-print sticky bottom-0 z-10 -mx-3 mt-4 flex flex-wrap items-center justify-between gap-2 border-t bg-background/95 px-3 py-3 backdrop-blur md:-mx-6 md:px-6">
       <div className="text-xs text-muted-foreground">{dirty ? "未保存の変更があります" : ""}</div>
-      <div className="flex items-center gap-2">
+      {/* ボタンが入りきらない幅（スマートフォン）では折り返す */}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {/* 入力欄で Enter を押したときは、DOM の先頭の送信ボタンが押される。
             別の操作ボタン（extra：「発注する」など）が押されないよう、通常の保存をする見えないボタンを先頭に置く */}
         <button type="submit" hidden aria-hidden tabIndex={-1} />

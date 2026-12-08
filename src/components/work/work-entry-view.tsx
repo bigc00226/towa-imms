@@ -86,7 +86,7 @@ function ClockPanel() {
       <StartWorkForm />
       <Panel title={`作業中（${sessions.length}人）`} description="作業を終えたら「終了」を押して、良品数・不良数を入れてください" className="lg:col-span-3">
         {sessions.length === 0 ? (
-          <EmptyState compact title="作業中の人はいません" description="左の「作業を開始する」から始めてください。" />
+          <EmptyState compact title="作業中の人はいません" description="「作業を開始する」で作業者・生産指示・工程を選んで始めてください。" />
         ) : (
           <ActiveSessions sessions={sessions} />
         )}
