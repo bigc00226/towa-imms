@@ -1,4 +1,5 @@
 import type { MaterialStockLevel } from "@/selectors/inventory";
+import type { ProductStockState } from "@/selectors/inventory-views";
 import type {
   AttendanceKind,
   InventoryTxType,
@@ -112,6 +113,20 @@ export const MATERIAL_STOCK_LEVEL: StatusMap<MaterialStockLevel> = {
   shortage: { label: "在庫不足", tone: "danger" },
 };
 
+/** 製品在庫の状態（受注残に対して足りるか・安全在庫を下回っていないか） */
+export const PRODUCT_STOCK_STATE: StatusMap<ProductStockState> = {
+  short: { label: "受注残に不足", tone: "danger" },
+  below_safety: { label: "安全在庫割れ", tone: "warning" },
+  ok: { label: "適正", tone: "success" },
+  none: { label: "在庫なし", tone: "muted" },
+};
+
+/** 売上の請求状況 */
+export const SALE_BILLING: StatusMap<"unbilled" | "billed"> = {
+  unbilled: { label: "未請求", tone: "info" },
+  billed: { label: "請求済み", tone: "success" },
+};
+
 /** マスタの有効・無効（無効は新しい伝票で選べない） */
 export const MASTER_STATE: StatusMap<"active" | "inactive"> = {
   active: { label: "有効", tone: "success" },
@@ -142,4 +157,5 @@ export const INVENTORY_TX_TYPE: Record<InventoryTxType, { label: string; directi
   transfer_out: { label: "移動（出）", direction: "out" },
   transfer_in: { label: "移動（入）", direction: "in" },
   inbound: { label: "入庫", direction: "in" },
+  reversal: { label: "処理の取消", direction: "both" },
 };

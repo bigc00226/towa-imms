@@ -48,15 +48,15 @@ export function RecordMeta({ record, className }: { record: Audited; className?:
   const employees = useDb((db) => db.employees);
   const nameOf = (id: ID | null) => (id ? (employees.find((e) => e.id === id)?.name ?? "—") : "システム");
   return (
-    <dl className={cn("grid gap-x-6 gap-y-1 text-xs text-muted-foreground sm:grid-cols-2", className)}>
-      <div className="flex gap-2">
-        <dt>登録</dt>
+    <dl className={cn("flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground", className)}>
+      <div className="flex min-w-0 gap-2">
+        <dt className="shrink-0">登録</dt>
         <dd className="num">
           {formatDateTime(record.createdAt)}（{nameOf(record.createdBy)}）
         </dd>
       </div>
-      <div className="flex gap-2">
-        <dt>更新</dt>
+      <div className="flex min-w-0 gap-2">
+        <dt className="shrink-0">更新</dt>
         <dd className="num">
           {formatDateTime(record.updatedAt)}（{nameOf(record.updatedBy)}）
         </dd>

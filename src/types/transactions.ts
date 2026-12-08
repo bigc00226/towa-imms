@@ -215,7 +215,9 @@ export type InventoryTxType =
   | "stocktake"
   | "transfer_out"
   | "transfer_in"
-  | "inbound";
+  | "inbound"
+  /** 誤って登録した在庫処理の取消（元の処理と逆の数量） */
+  | "reversal";
 
 export type InventoryRefType = "receipt" | "production" | "shipment" | "stocktake" | "manual";
 

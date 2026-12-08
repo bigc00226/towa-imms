@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useDb, useDbStore } from "@/stores/db-store";
 import type { CompanyProfile } from "@/types/database";
 import type { Database } from "@/types/database";
-import type { ProductionOrder, PurchaseOrder, Quotation } from "@/types/transactions";
+import type { ProductionOrder, PurchaseOrder, Quotation, Shipment } from "@/types/transactions";
 import { roundQty } from "@/lib/calculations/money";
 import { formatDuration } from "@/lib/calculations/time";
 import { PRIORITY } from "@/lib/status";
@@ -25,6 +25,7 @@ const DOCS = {
   quotation: { label: "見積書", back: (id: string) => `/quotations/${id}`, list: "/quotations", listLabel: "見積一覧" },
   "purchase-order": { label: "注文書", back: (id: string) => `/purchasing/${id}`, list: "/purchasing", listLabel: "発注一覧" },
   "production-order": { label: "製造指示書", back: (id: string) => `/production/${id}`, list: "/production", listLabel: "生産指示一覧" },
+  "delivery-note": { label: "納品書", back: (id: string) => `/shipments/${id}`, list: "/shipments", listLabel: "出荷一覧" },
 } as const;
 type DocType = keyof typeof DOCS;
 
@@ -33,7 +34,11 @@ const isDocType = (v: string): v is DocType => v in DOCS;
 /** 明細の行数がこれより少ないときは空行で埋め、帳票の見た目をそろえる */
 const MIN_ROWS = 8;
 
-type PrintRecord = { doc: "quotation"; record: Quotation } | { doc: "purchase-order"; record: PurchaseOrder } | { doc: "production-order"; record: ProductionOrder };
+type PrintRecord =
+  | { doc: "quotation"; record: Quotation }
+  | { doc: "purchase-order"; record: PurchaseOrder }
+  | { doc: "production-order"; record: ProductionOrder }
+  | { doc: "delivery-note"; record: Shipment };
 
 /** 帳票の元になる伝票。業務データの中のオブジェクトをそのまま返す（同じ入力に同じ参照） */
 function findRecord(db: Database, doc: string, id: string): PrintRecord["record"] | undefined {
@@ -44,6 +49,8 @@ function findRecord(db: Database, doc: string, id: string): PrintRecord["record"
       return db.purchaseOrders.find((p) => p.id === id);
     case "production-order":
       return db.productionOrders.find((p) => p.id === id);
+    case "delivery-note":
+      return db.shipments.find((s) => s.id === id);
     default:
       return undefined;
   }
@@ -56,6 +63,9 @@ function cancelledMessage(doc: DocType, record: PrintRecord["record"]): { title:
   }
   if (doc === "production-order" && (record as ProductionOrder).status === "cancelled") {
     return { title: "取り消した生産指示の製造指示書は印刷できません", description: "必要なら、新しい生産指示を登録してください。", label: "生産指示の詳細へ" };
+  }
+  if (doc === "delivery-note" && (record as Shipment).state === "cancelled") {
+    return { title: "取り消した出荷の納品書は印刷できません", description: "出荷し直すときは、新しい出荷予定を登録してください。", label: "出荷の詳細へ" };
   }
   return null;
 }
@@ -90,6 +100,7 @@ export function PrintView() {
       {doc === "quotation" && <QuotationDocument quotation={record as Quotation} />}
       {doc === "purchase-order" && <PurchaseOrderDocument po={record as PurchaseOrder} />}
       {doc === "production-order" && <ProductionOrderDocument order={record as ProductionOrder} />}
+      {doc === "delivery-note" && <DeliveryNoteDocument shipment={record as Shipment} />}
     </Toolbar>
   );
 }
@@ -435,6 +446,90 @@ function PurchaseOrderDocument({ po }: { po: PurchaseOrder }) {
       </div>
       <Remarks note={po.note} />
       <p className="mt-4 text-[8.5pt] text-neutral-600">※ 納品書には注文番号を記載してください。納期に遅れる場合は、事前に購買担当までご連絡ください。</p>
+    </Sheet>
+  );
+}
+
+/* ───────── 納品書 ───────── */
+
+function DeliveryNoteDocument({ shipment: s }: { shipment: Shipment }) {
+  const db = useDbStore((st) => st.db);
+  const customer = db.customers.find((c) => c.id === s.customerId);
+  const order = db.salesOrders.find((o) => o.id === s.salesOrderId);
+  const location = db.locations.find((l) => l.id === s.locationId);
+  const rows = s.lines.map((sl) => {
+    const line = order?.lines.find((l) => l.id === sl.salesOrderLineId);
+    const product = db.products.find((p) => p.id === sl.productId);
+    return { sl, line, product };
+  });
+  const totals = calcDocumentTotals(
+    rows.map((r) => ({ quantity: r.sl.quantity, unitPrice: r.line?.unitPrice ?? 0, unitCost: 0 })),
+    order?.taxRate ?? db.settings.taxRate,
+    db.settings.taxRounding,
+  );
+  useDocumentTitle(`納品書_${s.number}_${customer?.name ?? ""}`);
+  const lines: PrintLine[] = rows.map((r) => ({
+    key: r.sl.id,
+    name: (
+      <>
+        {r.line?.itemName ?? r.product?.name}
+        <span className="block text-[8.5pt] text-neutral-600">
+          {[r.product?.code, r.product?.drawingNo && `図番 ${r.product.drawingNo}`].filter(Boolean).join("・")}
+        </span>
+      </>
+    ),
+    quantity: r.sl.quantity,
+    unit: nameById(db.units, r.product?.unitId),
+    unitPrice: r.line?.unitPrice ?? 0,
+  }));
+  const deliveryDate = s.deliveryDate ?? s.plannedDate;
+  return (
+    <Sheet label={`納品書 ${s.number}`}>
+      <DocHeader title="納品書" numberLabel="納品書番号" number={s.number} dateLabel="納品日" date={deliveryDate} extra={order ? { label: "受注番号", value: order.number } : undefined} />
+      <div className="flex items-start justify-between gap-8">
+        <div className="min-w-0 flex-1">
+          <p className="border-b border-neutral-800 pb-0.5 text-[14pt] font-bold">
+            {customer?.name}
+            <span className="ml-3 text-[11pt] font-normal">御中</span>
+          </p>
+          {customer?.contactName && (
+            <p className="mt-1 text-[9.5pt]">
+              {customer.contactDept && `${customer.contactDept}　`}
+              {customer.contactName} 様
+            </p>
+          )}
+          <p className="mt-4 text-[9.5pt]">毎度ありがとうございます。下記のとおり納品いたします。</p>
+          <AmountBox label="納品金額" totals={totals} />
+        </div>
+        <CompanyBlock company={db.settings.company} person={nameById(db.employees, order?.salesRepId)} personLabel="担当" />
+      </div>
+      <Terms
+        items={[
+          { label: "貴社注文番号", value: order?.customerPoNumber ?? "" },
+          { label: "納品先", value: s.deliveryPlace },
+          { label: "出荷日", value: s.shipDate ? formatDate(s.shipDate) : `${formatDate(s.plannedDate)}（予定）` },
+          { label: "運送", value: s.carrier },
+          { label: "出荷元", value: location?.name ?? "" },
+        ]}
+      />
+      <LinesTable lines={lines} />
+      <div className="mt-3">
+        <TotalsTable totals={totals} taxRate={order?.taxRate ?? db.settings.taxRate} />
+      </div>
+      <Remarks note={s.note} />
+      <div className="mt-6 flex justify-end break-inside-avoid">
+        <table className="border-collapse text-center text-[9pt]">
+          <tbody>
+            <tr>
+              <th className="w-28 border border-neutral-500 bg-neutral-100 py-1 font-normal">受領印</th>
+            </tr>
+            <tr>
+              <td className="h-20 border border-neutral-500" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-[8.5pt] text-neutral-600">※ 内容をご確認のうえ、受領印をお願いいたします。数量の相違・破損などがありましたら、担当までご連絡ください。</p>
     </Sheet>
   );
 }

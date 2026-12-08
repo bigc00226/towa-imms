@@ -96,6 +96,7 @@ const HIDE: Record<NonNullable<DataTableColumn<unknown>["hideBelow"]>, string> =
   xl: "hidden xl:table-cell",
 };
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
+const INTERACTIVE = "a,button,input,select,textarea,label,[role=menuitem],[role=menu],[role=dialog],[role=alertdialog]";
 const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
 
 function compareValues(a: unknown, b: unknown): number {
@@ -319,11 +320,19 @@ export function DataTable<T extends RowData>({
                 return (
                   <tr
                     key={row.id}
-                    onClick={href ? () => open(row.original) : undefined}
+                    onClick={
+                      href
+                        ? (e) => {
+                            // 行の中のボタン・リンク・メニュー（ポータルに出るものも含む）を押したときは、行を開かない
+                            if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+                            open(row.original);
+                          }
+                        : undefined
+                    }
                     onKeyDown={
                       href
                         ? (e) => {
-                            if (e.key === "Enter") open(row.original);
+                            if (e.key === "Enter" && e.target === e.currentTarget) open(row.original);
                           }
                         : undefined
                     }

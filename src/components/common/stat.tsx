@@ -24,8 +24,8 @@ export function Stat({
       )}
     >
       <p className="phrase text-xs text-muted-foreground">{label}</p>
-      <p className="num mt-1 truncate text-lg leading-tight font-semibold text-foreground">{value}</p>
-      {note && <p className="phrase mt-1 text-[11px] leading-tight text-muted-foreground">{note}</p>}
+      <div className="num mt-1 truncate text-lg leading-tight font-semibold text-foreground">{value}</div>
+      {note && <div className="phrase mt-1 text-[11px] leading-tight text-muted-foreground">{note}</div>}
     </div>
   );
 }

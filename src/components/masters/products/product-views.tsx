@@ -178,7 +178,7 @@ function ProductDetail({ product }: { product: Product }) {
         />
       }
       side={
-        <Panel title="保管場所ごとの在庫">
+        <Panel title="保管場所ごとの在庫" href={`/inventory/transactions?item=${product.id}&period=all`} hrefLabel="入出庫履歴">
           <RelatedTable
             rows={byLocation}
             getKey={(r) => r.locationId}

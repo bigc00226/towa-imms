@@ -181,7 +181,7 @@ function MaterialDetail({ material }: { material: Material }) {
                   limit={15}
                   getKey={(t) => t.id}
                   empty="入出庫の記録はありません"
-                  moreHref={`/inventory/transactions?item=${material.id}`}
+                  moreHref={`/inventory/transactions?item=${material.id}&period=all`}
                   columns={[
                     { header: "日時", cell: (t) => <span className="num">{formatDateTime(t.datetime)}</span> },
                     { header: "区分", cell: (t) => INVENTORY_TX_TYPE[t.type].label },

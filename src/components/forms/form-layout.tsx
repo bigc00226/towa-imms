@@ -100,7 +100,8 @@ export function FormActions({
         {/* 入力欄で Enter を押したときは、DOM の先頭の送信ボタンが押される。
             別の操作ボタン（extra：「発注する」など）が押されないよう、通常の保存をする見えないボタンを先頭に置く */}
         <button type="submit" hidden aria-hidden tabIndex={-1} />
-        {extra}
+        {/* 主ボタンはいちばん右に置く（extra が主ボタンのときは extra を右端へ） */}
+        {submitVariant === "default" && extra}
         <Button type="button" variant="outline" onClick={cancel} disabled={submitting}>
           キャンセル
         </Button>
@@ -108,6 +109,7 @@ export function FormActions({
           {submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {submitLabel}
         </Button>
+        {submitVariant === "outline" && extra}
       </div>
     </div>
   );

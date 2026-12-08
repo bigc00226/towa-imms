@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Ban, ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { Ban, ChevronDown, Pencil, Trash2, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -29,6 +29,7 @@ import { productStockRows } from "@/selectors/masters";
 import { lineFulfillment, salesOrderStatus } from "@/selectors/sales";
 import { cancelSalesOrder, deleteSalesOrder } from "@/services/sales";
 import { useDb, useDbStore, useRun, useToday } from "@/stores/db-store";
+import { shippableOrders } from "@/selectors/shipping-views";
 import type { SalesOrder, SalesOrderLine } from "@/types/transactions";
 import { MarginText, TotalsSummary } from "../sales-parts";
 import { AllocationDialog } from "./allocation-dialog";
@@ -420,6 +421,7 @@ function OrderLinesTable({ order }: { order: SalesOrder }) {
 
 function OrderActions({ order }: { order: SalesOrder }) {
   const run = useRun();
+  const canShip = useDb((db) => shippableOrders(db).some((o) => o.id === order.id));
   const router = useRouter();
   const confirm = useConfirm();
 
@@ -462,6 +464,14 @@ function OrderActions({ order }: { order: SalesOrder }) {
   if (order.cancelled) return null;
   return (
     <>
+      {canShip && (
+        <Button asChild size="sm">
+          <Link href={`/shipments/new?order=${order.id}`}>
+            <Truck className="size-3.5" />
+            出荷予定を作る
+          </Link>
+        </Button>
+      )}
       <Button asChild variant="outline" size="sm">
         <Link href={`/orders/${order.id}/edit`}>
           <Pencil className="size-3.5" />

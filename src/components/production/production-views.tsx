@@ -330,7 +330,7 @@ function ProductionDetail({ order }: { order: ProductionOrder }) {
                     <RelatedTable
                       rows={issues.filter((t) => t.type === "consumption")}
                       getKey={(t) => t.id}
-                      href={(t) => `/inventory/transactions?item=${t.itemId}`}
+                      href={(t) => `/inventory/transactions?item=${t.itemId}&period=all`}
                       empty="出庫の記録はありません"
                       columns={[
                         { header: "出庫日", cell: (t) => <span className="num">{formatDate(t.datetime.slice(0, 10))}</span> },
@@ -411,7 +411,7 @@ function ProductionDetail({ order }: { order: ProductionOrder }) {
                 <RelatedTable
                   rows={issues}
                   getKey={(t) => t.id}
-                  href={(t) => `/inventory/transactions?item=${t.itemId}`}
+                  href={(t) => `/inventory/transactions?item=${t.itemId}&period=all`}
                   empty="入出庫の記録はまだありません"
                   columns={[
                     { header: "日付", cell: (t) => <span className="num">{formatDate(t.datetime.slice(0, 10))}</span> },

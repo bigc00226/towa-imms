@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView, DetailSkeleton } from "@/components/common/client-view";
+import { SaleDetailView } from "@/components/sales/records/sale-views";
 
 export const metadata: Metadata = { title: "売上詳細" };
 
 export default function Page() {
-  return <PagePlaceholder title="売上詳細" phase={6} />;
+  return (
+    <ClientView fallback={<DetailSkeleton />}>
+      <SaleDetailView />
+    </ClientView>
+  );
 }
