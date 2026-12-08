@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
-import { PagePlaceholder } from "@/components/common/page-placeholder";
+import { ClientView } from "@/components/common/client-view";
+import { WorkRecordList } from "@/components/work/work-record-list";
 
 export const metadata: Metadata = { title: "作業実績一覧" };
 
 export default function Page() {
-  return <PagePlaceholder title="作業実績一覧" phase={5} />;
+  return (
+    <ClientView>
+      <WorkRecordList />
+    </ClientView>
+  );
 }

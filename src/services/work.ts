@@ -3,15 +3,17 @@ import { toISODate, toLocalDateTime } from "@/lib/dates";
 import { formatNumber } from "@/lib/formatting";
 import { nextNumber } from "@/lib/numbering";
 import { materialIssuedOf } from "@/selectors/production";
-import type { ID, ISODate, TimeHM } from "@/types/common";
+import { finishWorkSchema, startWorkSchema, workRecordSchema, type WorkRecordInput } from "@/lib/validation/production";
+import type { ID, ISODate } from "@/types/common";
 import type { Database } from "@/types/database";
 import type { ProductionOrder, WorkRecord } from "@/types/transactions";
 import {
   DomainError,
   ensure,
-  ensureInteger,
+  ensureRef,
   getOrThrow,
   newAudited,
+  parseInput,
   todayOf,
   touch,
   writeAudit,
@@ -19,18 +21,7 @@ import {
 } from "./core";
 import { refreshStepStates } from "./production";
 
-export interface WorkRecordInput {
-  date: ISODate;
-  employeeId: ID;
-  productionOrderId: ID;
-  stepId: ID;
-  startTime: TimeHM;
-  endTime: TimeHM;
-  breakMinutes: number;
-  goodQty: number;
-  defectQty: number;
-  memo: string;
-}
+export type { WorkRecordInput };
 
 /**
  * 工程の数量のつながりを確かめる。
@@ -55,17 +46,14 @@ function validateStepChain(db: Database, order: ProductionOrder, records: readon
   }
 }
 
-function validateRecordInput(db: Database, input: WorkRecordInput, today: ISODate, excludeId?: ID): ProductionOrder {
-  const employee = getOrThrow(db.employees, input.employeeId, "作業者");
-  ensure(employee.active, `${employee.name} は在籍していないため登録できません`);
-  ensure(input.date <= today, "未来の日付の作業実績は登録できません");
-  ensure(isValidTime(input.startTime) && isValidTime(input.endTime), "開始・終了時刻を HH:mm の形で入力してください");
-  ensure(hmToMinutes(input.endTime) > hmToMinutes(input.startTime), "終了時刻は開始時刻より後にしてください");
-  ensure(Number.isInteger(input.breakMinutes) && input.breakMinutes >= 0, "休憩時間は0以上の分で入力してください");
-  ensure(workMinutes(input.startTime, input.endTime, input.breakMinutes) > 0, "休憩時間が作業時間より長くなっています");
-  ensureInteger(input.goodQty, "生産数量");
-  ensureInteger(input.defectQty, "不良数量");
-  ensure(input.goodQty >= 0 && input.defectQty >= 0, "数量は0以上で入力してください");
+function validateRecordInput(db: Database, input: WorkRecordInput, today: ISODate, current?: WorkRecord): ProductionOrder {
+  const excludeId = current?.id;
+  ensureRef(db.employees, input.employeeId, "作業者", "employeeId", current?.employeeId, (name) => `${name} さんは在籍していないため登録できません`);
+  const employee = db.employees.find((e) => e.id === input.employeeId)!;
+  ensure(input.date <= today, "未来の日付の作業実績は登録できません", "date");
+  ensure(isValidTime(input.startTime) && isValidTime(input.endTime), "開始・終了時刻を HH:mm の形で入力してください", "startTime");
+  ensure(hmToMinutes(input.endTime) > hmToMinutes(input.startTime), "終了時刻は開始時刻より後にしてください", "endTime");
+  ensure(workMinutes(input.startTime, input.endTime, input.breakMinutes) > 0, "休憩時間が作業時間より長くなっています", "breakMinutes");
 
   const order = getOrThrow(db.productionOrders, input.productionOrderId, "生産指示");
   ensure(order.status !== "planned", "指示発行前の生産指示には実績を登録できません。先に製造指示を発行してください");
@@ -73,11 +61,11 @@ function validateRecordInput(db: Database, input: WorkRecordInput, today: ISODat
   ensure(order.status !== "cancelled", "取り消した生産指示には実績を登録できません");
   ensure(order.status !== "completed", "完了した生産指示には実績を登録できません");
   const step = getOrThrow(order.steps, input.stepId, "工程");
-  ensure(step.status !== "on_hold", "保留中の工程には実績を登録できません");
+  ensure(step.status !== "on_hold", "保留中の工程には実績を登録できません", "stepId");
   const index = order.steps.indexOf(step);
   const product = db.products.find((p) => p.id === order.productId);
   if (index === 0 && (product?.bom.length ?? 0) > 0) {
-    ensure(materialIssuedOf(db, order.id), "材料が出庫されていません。生産指示の画面で材料出庫をしてから登録してください");
+    ensure(materialIssuedOf(db, order.id), "材料が出庫されていません。生産指示の画面で材料出庫をしてから登録してください", "productionOrderId");
   }
 
   const clash = db.workRecords.find(
@@ -88,15 +76,16 @@ function validateRecordInput(db: Database, input: WorkRecordInput, today: ISODat
       overlaps(r.startTime, r.endTime, input.startTime, input.endTime),
   );
   if (clash) {
-    throw new DomainError(`${employee.name} さんの同じ時間帯の作業実績（${clash.number} ${clash.startTime}〜${clash.endTime}）があります`);
+    throw new DomainError(`${employee.name} さんの同じ時間帯の作業実績（${clash.number} ${clash.startTime}〜${clash.endTime}）があります`, { field: "startTime" });
   }
   return order;
 }
 
-export const registerWorkRecord: Service<WorkRecordInput, ID> = (db, input, ctx) => {
+export const registerWorkRecord: Service<WorkRecordInput, ID> = (db, raw, ctx) => {
+  const input = parseInput(workRecordSchema, raw);
   const order = validateRecordInput(db, input, todayOf(ctx));
   const step = order.steps.find((s) => s.id === input.stepId)!;
-  ensure(step.status !== "completed", "完了した工程です。追加で登録するときは工程を再開してください");
+  ensure(step.status !== "completed", "完了した工程です。追加で登録するときは工程を再開してください", "stepId");
   const id = ctx.newId();
   const record: WorkRecord = {
     ...newAudited(ctx, id),
@@ -112,7 +101,7 @@ export const registerWorkRecord: Service<WorkRecordInput, ID> = (db, input, ctx)
     workMinutes: workMinutes(input.startTime, input.endTime, input.breakMinutes),
     goodQty: input.goodQty,
     defectQty: input.defectQty,
-    memo: input.memo.trim(),
+    memo: input.memo,
   };
   validateStepChain(db, order, [...db.workRecords.filter((r) => r.productionOrderId === order.id), record]);
   db.workRecords.push(record);
@@ -129,10 +118,12 @@ export const registerWorkRecord: Service<WorkRecordInput, ID> = (db, input, ctx)
   return id;
 };
 
-export const updateWorkRecord: Service<WorkRecordInput & { id: ID }, void> = (db, input, ctx) => {
-  const record = getOrThrow(db.workRecords, input.id, "作業実績");
-  ensure(record.productionOrderId === input.productionOrderId && record.stepId === input.stepId, "生産指示・工程は変更できません。削除して登録し直してください");
-  const order = validateRecordInput(db, input, todayOf(ctx), record.id);
+export const updateWorkRecord: Service<WorkRecordInput & { id: ID }, void> = (db, raw, ctx) => {
+  const record = getOrThrow(db.workRecords, raw.id, "作業実績");
+  const input = parseInput(workRecordSchema, raw);
+  ensure(record.productionOrderId === input.productionOrderId && record.stepId === input.stepId, "生産指示・工程は変更できません。削除して登録し直してください", "stepId");
+  const order = validateRecordInput(db, input, todayOf(ctx), record);
+  ensure(order.status !== "completed", "完了した生産指示の作業実績は変更できません");
   const updated: WorkRecord = {
     ...record,
     date: input.date,
@@ -143,15 +134,16 @@ export const updateWorkRecord: Service<WorkRecordInput & { id: ID }, void> = (db
     workMinutes: workMinutes(input.startTime, input.endTime, input.breakMinutes),
     goodQty: input.goodQty,
     defectQty: input.defectQty,
-    memo: input.memo.trim(),
+    memo: input.memo,
   };
   validateStepChain(db, order, db.workRecords.map((r) => (r.id === record.id ? updated : r)));
   ensureCompletionCovered(db, order, db.workRecords.map((r) => (r.id === record.id ? updated : r)));
+  const before = record.goodQty !== updated.goodQty || record.defectQty !== updated.defectQty ? `（良品 ${record.goodQty}→${updated.goodQty}・不良 ${record.defectQty}→${updated.defectQty}）` : "";
   Object.assign(record, updated);
   touch(record, ctx);
   refreshStepStates(db, order);
   touch(order, ctx);
-  writeAudit(db, ctx, { entityType: "workRecord", entityId: record.id, entityLabel: record.number, action: "更新", summary: "作業実績を更新" });
+  writeAudit(db, ctx, { entityType: "workRecord", entityId: record.id, entityLabel: record.number, action: "更新", summary: `作業実績を更新${before}` });
 };
 
 /** 完成入庫済みの数が、最終工程の良品数を超えないようにする */
@@ -181,7 +173,9 @@ export const deleteWorkRecord: Service<{ id: ID }, void> = (db, input, ctx) => {
 
 /* ───────── 現場の作業開始・終了 ───────── */
 
-export const startWork: Service<{ employeeId: ID; productionOrderId: ID; stepId: ID }, ID> = (db, input, ctx) => {
+export const startWork: Service<{ employeeId: ID; productionOrderId: ID; stepId: ID }, ID> = (db, raw, ctx) => {
+  const input = parseInput(startWorkSchema, raw);
+  ensureRef(db.employees, input.employeeId, "作業者", "employeeId", null, (name) => `${name} さんは在籍していないため作業を開始できません`);
   const employee = getOrThrow(db.employees, input.employeeId, "作業者");
   const active = db.workSessions.find((s) => s.employeeId === input.employeeId);
   if (active) {
@@ -189,19 +183,20 @@ export const startWork: Service<{ employeeId: ID; productionOrderId: ID; stepId:
     throw new DomainError(`${employee.name} さんは作業中です（${order?.number ?? ""}）。先に作業を終了してください`);
   }
   const order = getOrThrow(db.productionOrders, input.productionOrderId, "生産指示");
-  ensure(order.status === "released" || order.status === "in_progress", "指示済み・生産中の生産指示だけ作業を開始できます");
+  ensure(order.status === "released" || order.status === "in_progress", "指示済み・生産中の生産指示だけ作業を開始できます", "productionOrderId");
   const step = getOrThrow(order.steps, input.stepId, "工程");
-  ensure(step.status !== "completed", "完了した工程です");
-  ensure(step.status !== "on_hold", "保留中の工程です");
+  ensure(step.status !== "completed", "完了した工程です", "stepId");
+  ensure(step.status !== "on_hold", "保留中の工程です", "stepId");
   const index = order.steps.indexOf(step);
   const product = db.products.find((p) => p.id === order.productId);
-  if (index === 0 && (product?.bom.length ?? 0) > 0) ensure(materialIssuedOf(db, order.id), "材料が出庫されていません");
+  if (index === 0 && (product?.bom.length ?? 0) > 0) ensure(materialIssuedOf(db, order.id), "材料が出庫されていません。生産指示の画面で材料出庫をしてから開始してください", "productionOrderId");
   const id = ctx.newId();
   db.workSessions.push({ id, employeeId: employee.id, productionOrderId: order.id, stepId: step.id, startedAt: toLocalDateTime(ctx.now) });
   return id;
 };
 
-export const finishWork: Service<{ sessionId: ID; breakMinutes: number; goodQty: number; defectQty: number; memo: string }, ID> = (db, input, ctx) => {
+export const finishWork: Service<{ sessionId: ID; breakMinutes: number; goodQty: number; defectQty: number; memo: string }, ID> = (db, raw, ctx) => {
+  const input = parseInput(finishWorkSchema, raw);
   const session = getOrThrow(db.workSessions, input.sessionId, "作業中のデータ");
   const date = session.startedAt.slice(0, 10);
   ensure(date === toISODate(ctx.now), "日をまたいだ作業は終了できません。作業を取り消して、作業実績を手入力してください");

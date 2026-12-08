@@ -158,7 +158,7 @@ function OrderDetail({ order }: { order: SalesOrder }) {
       )}
       {!order.cancelled && unarranged.length > 0 && (
         <Callout tone="info" title={`まだ手配していない明細が ${unarranged.length}件 あります`}>
-          在庫があれば明細の「引当」で確保してください。在庫が足りない分は生産指示で手配します。材料の不足は「材料の所要量」タブで確かめられます。
+          在庫があれば明細の「引当」で確保してください。在庫が足りない分は明細の「生産指示」から手配します。材料の不足は「材料の所要量」タブで確かめられます。
         </Callout>
       )}
 
@@ -327,7 +327,7 @@ function OrderLinesTable({ order }: { order: SalesOrder }) {
             <th className="px-3 py-2 text-right font-medium">生産中</th>
             <th className="px-3 py-2 text-right font-medium">出荷済</th>
             <th className="px-3 py-2 text-right font-medium">未手配</th>
-            <th className="px-3 py-2 text-right font-medium">在庫の引当</th>
+            <th className="px-3 py-2 text-right font-medium">手配</th>
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -373,6 +373,13 @@ function OrderLinesTable({ order }: { order: SalesOrder }) {
                   {!order.cancelled && (
                     <div className="flex flex-col items-end gap-1">
                       <div className="flex gap-1">
+                        {f.unarrangedQty > 0 && product?.active && (
+                          <Button asChild size="xs" variant="outline">
+                            <Link href={`/production/new?line=${l.id}`} aria-label={`${l.itemName}の生産指示を作成`}>
+                              生産指示
+                            </Link>
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="xs"

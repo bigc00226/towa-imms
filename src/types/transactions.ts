@@ -143,8 +143,12 @@ export interface ProcessStep {
   actualStart: ISODateTime | null;
   actualEnd: ISODateTime | null;
   plannedQty: number;
-  /** 計画工数（分） */
+  /** 計画工数（分）= 段取時間 + 1個あたりの時間 × 計画数 */
   standardMinutes: number;
+  /** 段取時間（分）。古い保存データにはないので、ないときは製品の標準工程から補う */
+  setupMinutes?: number;
+  /** 1個あたりの時間（分） */
+  minutesPerUnit?: number;
   status: StepStatus;
   /** 計画数に届かないまま手動で完了にした */
   manuallyCompleted: boolean;

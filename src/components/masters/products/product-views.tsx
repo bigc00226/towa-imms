@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Copy } from "lucide-react";
+import { Copy, Factory } from "lucide-react";
 import { DescriptionList, RecordNotFound } from "@/components/common/detail-parts";
 import { RelatedTable } from "@/components/common/related-table";
 import { Stat, StatGrid } from "@/components/common/stat";
@@ -123,12 +123,22 @@ function ProductDetail({ product }: { product: Product }) {
       item={product}
       subtitle={<span>{[product.category, product.drawingNo && `図番 ${product.drawingNo}`].filter(Boolean).join("・")}</span>}
       extraActions={
-        <Button asChild variant="outline" size="sm">
-          <Link href={`${META.href}/new?copy=${product.id}`}>
-            <Copy className="size-3.5" />
-            複製して登録
-          </Link>
-        </Button>
+        <>
+          {product.active && (
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/production/new?product=${product.id}`}>
+                <Factory className="size-3.5" />
+                生産指示を作成
+              </Link>
+            </Button>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <Link href={`${META.href}/new?copy=${product.id}`}>
+              <Copy className="size-3.5" />
+              複製して登録
+            </Link>
+          </Button>
+        </>
       }
       stats={
         <StatGrid>

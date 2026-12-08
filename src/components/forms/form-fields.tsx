@@ -341,6 +341,30 @@ export function TimeField<T extends FieldValues>(props: FieldBaseProps<T>) {
   );
 }
 
+/** 日時（YYYY-MM-DDTHH:mm） */
+export function DateTimeField<T extends FieldValues>(props: FieldBaseProps<T> & { min?: string; max?: string }) {
+  const { min, max, ...rest } = props;
+  return (
+    <FormField {...rest}>
+      {(field, a) => (
+        <Input
+          {...field}
+          value={(field.value as string | null | undefined) ?? ""}
+          id={a.id}
+          type="datetime-local"
+          step={300}
+          min={min}
+          max={max}
+          disabled={props.disabled}
+          aria-invalid={a.invalid || undefined}
+          aria-describedby={a.describedBy}
+          className="num"
+        />
+      )}
+    </FormField>
+  );
+}
+
 /** オン・オフの切り替え（有効／無効など） */
 export function SwitchField<T extends FieldValues>({ onLabel = "有効", offLabel = "無効", ...props }: FieldBaseProps<T> & { onLabel?: string; offLabel?: string }) {
   return (

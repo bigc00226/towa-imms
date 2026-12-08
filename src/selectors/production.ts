@@ -103,3 +103,20 @@ export function openProductionQtyForLine(
   }
   return roundQty(total);
 }
+
+/**
+ * 工程の段取時間・1個あたりの時間。
+ * 登録時の値を使い、古い保存データでないときは製品の標準工程から補う（それもなければ計画工数を数量で割る）。
+ */
+export function stepTimeOf(
+  db: Pick<Database, "products">,
+  order: Pick<ProductionOrder, "productId">,
+  step: ProcessStep,
+  index: number,
+): { setupMinutes: number; minutesPerUnit: number } {
+  if (step.setupMinutes !== undefined && step.minutesPerUnit !== undefined) return { setupMinutes: step.setupMinutes, minutesPerUnit: step.minutesPerUnit };
+  const routing = db.products.find((p) => p.id === order.productId)?.routing;
+  const r = routing?.[index]?.processId === step.processId ? routing[index] : routing?.find((x) => x.processId === step.processId);
+  if (r) return { setupMinutes: r.setupMinutes, minutesPerUnit: r.minutesPerUnit };
+  return { setupMinutes: 0, minutesPerUnit: step.plannedQty > 0 ? Math.round((step.standardMinutes / step.plannedQty) * 100) / 100 : 0 };
+}

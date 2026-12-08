@@ -5,18 +5,26 @@ import { addBusinessDays, combineDateTime, isBusinessDay, parseDate, toISODate }
 import { formatNumber, formatQty } from "@/lib/formatting";
 import { nextNumber } from "@/lib/numbering";
 import { stockOf } from "@/selectors/inventory";
-import { completedQtyOf, materialIssuedOf, receivableQtyOf, stepActualsOf } from "@/selectors/production";
+import { completedQtyOf, materialIssuedOf, receivableQtyOf, stepActualsOf, stepTimeOf } from "@/selectors/production";
 import { openPurchaseQtyOf } from "@/selectors/purchasing";
 import { lineFulfillment } from "@/selectors/sales";
 import type { ID, ISODate, ISODateTime } from "@/types/common";
 import type { Database } from "@/types/database";
-import type { Priority, ProcessStep, ProductionOrder } from "@/types/transactions";
+import type { ProcessStep, ProductionOrder } from "@/types/transactions";
+import {
+  finishedGoodsSchema,
+  materialIssueSchema,
+  productionOrderSchema,
+  stepAssignmentSchema,
+  type ProductionOrderInput,
+  type ProductionStepInput,
+} from "@/lib/validation/production";
 import {
   DomainError,
   ensure,
-  ensureInteger,
-  ensurePositive,
+  ensureRef,
   getOrThrow,
+  parseInput,
   newAudited,
   nowISO,
   touch,
@@ -128,31 +136,7 @@ export function materialRequirements(db: Database, productId: ID, quantity: numb
 
 /* ───────── 生産指示 ───────── */
 
-export interface ProductionStepInput {
-  id?: ID;
-  processId: ID;
-  assigneeId: ID | null;
-  setupMinutes: number;
-  minutesPerUnit: number;
-  plannedStart?: ISODateTime;
-  plannedEnd?: ISODateTime;
-  note?: string;
-}
-
-export interface ProductionOrderInput {
-  salesOrderId: ID | null;
-  salesOrderLineId: ID | null;
-  productId: ID;
-  quantity: number;
-  plannedStart: ISODate;
-  plannedEnd: ISODate | null;
-  departmentId: ID;
-  managerId: ID | null;
-  priority: Priority;
-  note: string;
-  /** 省略時は製品の標準工程から作る */
-  steps?: ProductionStepInput[];
-}
+export type { ProductionOrderInput, ProductionStepInput };
 
 function holidaySet(db: Database): Set<string> {
   return new Set(db.settings.companyHolidays);
@@ -178,16 +162,26 @@ export function stepsFromRouting(db: Database, productId: ID): ProductionStepInp
   }));
 }
 
+function stepName(db: Database, processId: ID): string {
+  return db.processes.find((p) => p.id === processId)?.name ?? "";
+}
+
+/** 工程の参照（工程・担当者）が使えるか。keep は更新前から選ばれていたもの */
+function validateStepRefs(db: Database, steps: readonly ProductionStepInput[], keepProcesses: ReadonlySet<ID>, keepAssignees: ReadonlySet<ID>): void {
+  steps.forEach((s, i) => {
+    const n = i + 1;
+    ensureRef(db.processes, s.processId, `${n}番目の工程`, `steps.${i}.processId`, keepProcesses, (name) => `${n}番目の工程「${name}」は無効のため選べません`);
+    ensureRef(db.employees, s.assigneeId, `${n}番目の工程の担当者`, `steps.${i}.assigneeId`, keepAssignees, (name) => `${name} さんは在籍していないため担当者にできません`);
+  });
+}
+
 function buildSteps(db: Database, ctx: ServiceContext, input: ProductionOrderInput): ProcessStep[] {
   const stepInputs = input.steps ?? stepsFromRouting(db, input.productId);
-  ensure(stepInputs.length > 0, "工程を1つ以上設定してください（製品マスタに標準工程がありません）");
-  const withMinutes = stepInputs.map((s) => {
-    getOrThrow(db.processes, s.processId, "工程");
-    return { ...s, standardMinutes: standardMinutes(s.setupMinutes, s.minutesPerUnit, input.quantity) };
-  });
+  ensure(stepInputs.length > 0, "工程を1つ以上設定してください（製品マスタに標準工程がありません）", "steps");
+  const withMinutes = stepInputs.map((s) => ({ ...s, standardMinutes: standardMinutes(s.setupMinutes, s.minutesPerUnit, input.quantity) }));
   const schedule = scheduleSteps(withMinutes, input.plannedStart, holidaySet(db));
   return withMinutes.map((s, i) => ({
-    id: s.id ?? ctx.newId(),
+    id: ctx.newId(),
     seq: (i + 1) * 10,
     processId: s.processId,
     assigneeId: s.assigneeId,
@@ -197,6 +191,8 @@ function buildSteps(db: Database, ctx: ServiceContext, input: ProductionOrderInp
     actualEnd: null,
     plannedQty: input.quantity,
     standardMinutes: s.standardMinutes,
+    setupMinutes: s.setupMinutes,
+    minutesPerUnit: s.minutesPerUnit,
     status: "pending",
     manuallyCompleted: false,
     note: s.note ?? "",
@@ -212,55 +208,66 @@ export function productionSpareAllowance(unarrangedQty: number): number {
   return Math.max(2, Math.ceil(unarrangedQty * 0.05));
 }
 
-function validateProductionInput(db: Database, input: ProductionOrderInput, excludeOrderId?: ID): void {
-  const product = getOrThrow(db.products, input.productId, "製品");
-  ensure(product.active, `${product.name} は使用停止中の製品です`);
-  ensurePositive(input.quantity, "生産数量");
-  ensureInteger(input.quantity, "生産数量");
-  getOrThrow(db.departments, input.departmentId, "担当部署");
-  if (input.plannedEnd) ensure(input.plannedEnd >= input.plannedStart, "完了予定日は開始予定日以降にしてください");
+/** 受注明細に対して、この生産指示で作れる数の上限（未手配数＋予備）。編集中の指示の未完成分は未手配に戻して数える */
+export function productionQtyLimit(db: Database, salesOrderLineId: ID, excludeOrderId?: ID): { base: number; spare: number; max: number } | null {
+  const order = db.salesOrders.find((o) => o.lines.some((l) => l.id === salesOrderLineId));
+  const line = order?.lines.find((l) => l.id === salesOrderLineId);
+  if (!line) return null;
+  const f = lineFulfillment(db, line);
+  const own = excludeOrderId ? db.productionOrders.find((p) => p.id === excludeOrderId) : undefined;
+  const ownOpen = own && own.status !== "completed" && own.status !== "cancelled" ? Math.max(0, own.quantity - completedQtyOf(db, own.id)) : 0;
+  const base = roundQty(f.unarrangedQty + ownOpen);
+  const spare = productionSpareAllowance(base);
+  return { base, spare, max: base + spare };
+}
+
+function validateProductionInput(db: Database, input: ProductionOrderInput, current?: ProductionOrder): void {
+  ensureRef(db.products, input.productId, "製品", "productId", current?.productId, (name) => `${name} は使用停止中の製品です`);
+  ensureRef(db.departments, input.departmentId, "担当部署", "departmentId", current?.departmentId);
+  ensureRef(db.employees, input.managerId, "生産担当", "managerId", current?.managerId, (name) => `${name} さんは在籍していないため生産担当にできません`);
   if (input.salesOrderLineId) {
     const order = getOrThrow(db.salesOrders, input.salesOrderId, "受注");
-    ensure(!order.cancelled, "取り消した受注からは生産指示を作成できません");
+    ensure(!order.cancelled || !!current, "取り消した受注からは生産指示を作成できません", "salesOrderLineId");
     const line = getOrThrow(order.lines, input.salesOrderLineId, "受注明細");
-    ensure(line.productId === input.productId, "受注明細の製品と生産する製品が違います");
-    const f = lineFulfillment(db, line);
-    const own = excludeOrderId ? db.productionOrders.find((p) => p.id === excludeOrderId) : undefined;
-    const ownOpen = own && own.status !== "completed" && own.status !== "cancelled" ? Math.max(0, own.quantity - completedQtyOf(db, own.id)) : 0;
-    const base = roundQty(f.unarrangedQty + ownOpen);
-    const spare = productionSpareAllowance(base);
+    ensure(line.productId === input.productId, "受注明細の製品と生産する製品が違います", "productId");
+    const limit = productionQtyLimit(db, line.id, current?.id)!;
+    // 編集で数量を増やさない場合は、受注側の変化（受注数量の減少など）で上限を下回っていても保存できる
+    const grew = !current || input.quantity > current.quantity;
     ensure(
-      input.quantity <= base + spare + 1e-9,
-      `生産数量が受注の未手配数（${formatNumber(base, 3)}）と予備（${formatNumber(spare)}）の合計を超えています。超える分は受注と紐付けない生産指示（見込生産）で作成してください`,
+      !grew || input.quantity <= limit.max + 1e-9,
+      `生産数量が受注の未手配数（${formatNumber(limit.base, 3)}）と予備（${formatNumber(limit.spare)}）の合計を超えています。超える分は受注と紐付けない生産指示（見込生産）で作成してください`,
+      "quantity",
     );
   }
 }
 
 export const createProductionOrder: Service<ProductionOrderInput & { release?: boolean }, ID> = (db, input, ctx) => {
-  validateProductionInput(db, input);
-  const steps = buildSteps(db, ctx, input);
+  const v = parseInput(productionOrderSchema, input);
+  validateProductionInput(db, v);
+  if (v.steps) validateStepRefs(db, v.steps, new Set(), new Set());
+  const steps = buildSteps(db, ctx, v);
   const id = ctx.newId();
-  const plannedEnd = input.plannedEnd ?? steps[steps.length - 1]!.plannedEnd.slice(0, 10);
+  const plannedEnd = v.plannedEnd ?? steps[steps.length - 1]!.plannedEnd.slice(0, 10);
   const order: ProductionOrder = {
     ...newAudited(ctx, id),
     number: nextNumber(db.counters, "productionOrder", ctx.now),
-    salesOrderId: input.salesOrderLineId ? input.salesOrderId : null,
-    salesOrderLineId: input.salesOrderLineId,
-    productId: input.productId,
-    quantity: input.quantity,
-    plannedStart: input.plannedStart,
+    salesOrderId: v.salesOrderLineId ? v.salesOrderId : null,
+    salesOrderLineId: v.salesOrderLineId,
+    productId: v.productId,
+    quantity: v.quantity,
+    plannedStart: v.plannedStart,
     plannedEnd,
-    departmentId: input.departmentId,
-    managerId: input.managerId,
-    priority: input.priority,
+    departmentId: v.departmentId,
+    managerId: v.managerId,
+    priority: v.priority,
     status: input.release ? "released" : "planned",
     steps,
     releasedAt: input.release ? nowISO(ctx) : null,
     completedAt: null,
-    note: input.note.trim(),
+    note: v.note,
   };
   db.productionOrders.push(order);
-  const so = input.salesOrderId ? db.salesOrders.find((s) => s.id === input.salesOrderId) : undefined;
+  const so = order.salesOrderId ? db.salesOrders.find((s) => s.id === order.salesOrderId) : undefined;
   writeAudit(db, ctx, {
     entityType: "productionOrder",
     entityId: id,
@@ -274,78 +281,127 @@ export const createProductionOrder: Service<ProductionOrderInput & { release?: b
 export const updateProductionOrder: Service<ProductionOrderInput & { id: ID }, void> = (db, input, ctx) => {
   const order = getOrThrow(db.productionOrders, input.id, "生産指示");
   ensure(order.status !== "completed" && order.status !== "cancelled", "完了・取消の生産指示は編集できません");
-  ensure(input.productId === order.productId, "製品は変更できません。取り消して作り直してください");
-  ensure(input.salesOrderLineId === order.salesOrderLineId, "紐付ける受注は変更できません");
-  validateProductionInput(db, input, order.id);
+  const v = parseInput(productionOrderSchema, input);
+  ensure(v.productId === order.productId, "製品は変更できません。取り消して作り直してください", "productId");
+  ensure(v.salesOrderLineId === order.salesOrderLineId, "紐付ける受注は変更できません", "salesOrderLineId");
+  validateProductionInput(db, v, order);
 
   const firstStep = order.steps[0];
   if (firstStep) {
     const a = stepActualsOf(db, firstStep.id);
-    ensure(input.quantity >= a.goodQty + a.defectQty, `生産数量は最初の工程の実績数（${a.goodQty + a.defectQty}）以上にしてください`);
+    ensure(v.quantity >= a.goodQty + a.defectQty, `生産数量は最初の工程の実績数（${a.goodQty + a.defectQty}）以上にしてください`, "quantity");
   }
-  ensure(input.quantity >= completedQtyOf(db, order.id), "生産数量は完成入庫済みの数以上にしてください");
+  ensure(v.quantity >= completedQtyOf(db, order.id), `生産数量は完成入庫済みの数（${formatNumber(completedQtyOf(db, order.id))}）以上にしてください`, "quantity");
 
-  const stepInputs = input.steps ?? order.steps.map((s) => ({ id: s.id, processId: s.processId, assigneeId: s.assigneeId, setupMinutes: 0, minutesPerUnit: 0, plannedStart: s.plannedStart, plannedEnd: s.plannedEnd, note: s.note }));
-  for (const old of order.steps) {
-    const kept = stepInputs.find((s) => s.id === old.id);
-    const hasRecords = db.workRecords.some((r) => r.stepId === old.id);
-    if (hasRecords) {
-      ensure(kept, `作業実績がある工程（${db.processes.find((p) => p.id === old.processId)?.name ?? ""}）は削除できません`);
-      ensure(kept.processId === old.processId, "作業実績がある工程は工程の種類を変更できません");
-    }
+  // 工程を指定しない更新では、今の工程をそのまま引き継ぐ
+  const stepInputs: ProductionStepInput[] =
+    v.steps ??
+    order.steps.map((s, i) => ({ id: s.id, processId: s.processId, assigneeId: s.assigneeId, ...stepTimeOf(db, order, s, i), plannedStart: s.plannedStart, plannedEnd: s.plannedEnd, note: s.note }));
+  if (v.steps) {
+    validateStepRefs(db, v.steps, new Set(order.steps.map((s) => s.processId)), new Set(order.steps.flatMap((s) => (s.assigneeId ? [s.assigneeId] : []))));
   }
-  const quantityChanged = input.quantity !== order.quantity;
-  const startChanged = input.plannedStart !== order.plannedStart;
-  // 工程を指定しない更新で数量が変わったら、標準工程の時間から工程ごとの標準時間を計算し直す
-  const product = db.products.find((p) => p.id === order.productId);
-  const minutesOf = (s: ProductionStepInput, old: ProcessStep | undefined, i: number): number => {
-    if (input.steps) return standardMinutes(s.setupMinutes, s.minutesPerUnit, input.quantity);
-    const routing = product?.routing[i];
-    if (quantityChanged && routing && routing.processId === s.processId) return standardMinutes(routing.setupMinutes, routing.minutesPerUnit, input.quantity);
-    return old?.standardMinutes ?? 0;
-  };
-  // 開始予定日か数量が変わり、まだ着手していなければ、工程の予定日時を割り付け直す
-  const started = order.steps.some((s) => db.workRecords.some((r) => r.stepId === s.id));
-  const reschedule = !input.steps && (startChanged || quantityChanged) && !started;
-  const minutesList = stepInputs.map((s, i) => minutesOf(s, s.id ? order.steps.find((o) => o.id === s.id) : undefined, i));
-  const schedule = reschedule ? scheduleSteps(minutesList.map((m) => ({ standardMinutes: m })), input.plannedStart, holidaySet(db)) : null;
-  order.steps = stepInputs.map((s, i) => {
+  stepInputs.forEach((s, i) => {
     const old = s.id ? order.steps.find((o) => o.id === s.id) : undefined;
-    const minutes = minutesList[i]!;
-    return {
+    if (old && old.processId !== s.processId) ensure(stepActualsOf(db, old.id).records === 0, `作業実績がある工程（${stepName(db, old.processId)}）は工程の種類を変更できません`, `steps.${i}.processId`);
+  });
+  for (const old of order.steps) {
+    if (stepInputs.some((s) => s.id === old.id)) continue;
+    ensure(stepActualsOf(db, old.id).records === 0, `作業実績がある工程（${stepName(db, old.processId)}）は削除できません`, "steps");
+    ensure(!db.workSessions.some((w) => w.stepId === old.id), `作業中の工程（${stepName(db, old.processId)}）は削除できません`, "steps");
+  }
+  // 実績のある工程どうしの順番は変えられない
+  const recordedIds = order.steps.filter((o) => stepActualsOf(db, o.id).records > 0).map((o) => o.id);
+  const recordedOrder = stepInputs.filter((s) => s.id && recordedIds.includes(s.id)).map((s) => s.id);
+  ensure(recordedOrder.every((id, i) => id === recordedIds[i]), "作業実績がある工程の順番は変えられません", "steps");
+  // 実績のある工程より前に、新しい工程を差し込むことはできない（数量のつながりが崩れるため）
+  const lastWithRecords = stepInputs.reduce((last, s, i) => (s.id && stepActualsOf(db, s.id).records > 0 ? i : last), -1);
+  stepInputs.forEach((s, i) => {
+    const isNew = !s.id || !order.steps.some((o) => o.id === s.id);
+    ensure(!(isNew && i < lastWithRecords), "作業実績がある工程より前に工程を追加することはできません", `steps.${i}.processId`);
+  });
+
+  const minutesList = stepInputs.map((s) => standardMinutes(s.setupMinutes, s.minutesPerUnit, v.quantity));
+  const quantityChanged = v.quantity !== order.quantity;
+  const startChanged = v.plannedStart !== order.plannedStart;
+  const stepsChanged =
+    stepInputs.length !== order.steps.length ||
+    stepInputs.some((s, i) => s.id !== order.steps[i]?.id || s.processId !== order.steps[i]?.processId || minutesList[i] !== order.steps[i]?.standardMinutes);
+  // まだ着手していなければ、開始予定日・数量・工程が変わったときに工程の予定日時を割り付け直す
+  const started = order.steps.some((s) => stepActualsOf(db, s.id).records > 0);
+  const reschedule = !started && (startChanged || quantityChanged || stepsChanged);
+  const holidays = holidaySet(db);
+  const schedule = reschedule ? scheduleSteps(minutesList.map((m) => ({ standardMinutes: m })), v.plannedStart, holidays) : null;
+
+  const nextSteps: ProcessStep[] = [];
+  stepInputs.forEach((s, i) => {
+    const old = s.id ? order.steps.find((o) => o.id === s.id) : undefined;
+    let plannedStart = schedule?.[i]!.plannedStart ?? s.plannedStart ?? old?.plannedStart;
+    let plannedEnd = schedule?.[i]!.plannedEnd ?? s.plannedEnd ?? old?.plannedEnd;
+    if (!plannedStart || !plannedEnd) {
+      // 着手後に追加した工程は、前の工程の完了予定の後ろに割り付ける
+      const prevEnd = nextSteps[i - 1]?.plannedEnd ?? `${v.plannedStart}T08:30`;
+      const slot = scheduleSteps([{ standardMinutes: minutesList[i]! }], prevEnd.slice(0, 10), holidays, prevEnd.slice(11, 16))[0]!;
+      plannedStart = slot.plannedStart;
+      plannedEnd = slot.plannedEnd;
+    }
+    nextSteps.push({
       id: old?.id ?? ctx.newId(),
       seq: (i + 1) * 10,
       processId: s.processId,
       assigneeId: s.assigneeId,
-      plannedStart: schedule?.[i]!.plannedStart ?? s.plannedStart ?? old?.plannedStart ?? `${input.plannedStart}T08:30`,
-      plannedEnd: schedule?.[i]!.plannedEnd ?? s.plannedEnd ?? old?.plannedEnd ?? `${input.plannedStart}T17:30`,
+      plannedStart,
+      plannedEnd,
       actualStart: old?.actualStart ?? null,
       actualEnd: old?.actualEnd ?? null,
-      plannedQty: input.quantity,
-      standardMinutes: minutes,
+      plannedQty: v.quantity,
+      standardMinutes: minutesList[i]!,
+      setupMinutes: s.setupMinutes,
+      minutesPerUnit: s.minutesPerUnit,
       status: old?.status ?? "pending",
       manuallyCompleted: old?.manuallyCompleted ?? false,
       note: s.note ?? old?.note ?? "",
-    };
+    });
   });
+
+  const before = { quantity: order.quantity, plannedStart: order.plannedStart, plannedEnd: order.plannedEnd, priority: order.priority, steps: order.steps.length };
+  order.steps = nextSteps;
   Object.assign(order, {
-    quantity: input.quantity,
-    plannedStart: input.plannedStart,
-    plannedEnd: input.plannedEnd ?? (schedule ? order.steps[order.steps.length - 1]!.plannedEnd.slice(0, 10) : order.plannedEnd),
-    departmentId: input.departmentId,
-    managerId: input.managerId,
-    priority: input.priority,
-    note: input.note.trim(),
+    quantity: v.quantity,
+    plannedStart: v.plannedStart,
+    plannedEnd: v.plannedEnd ?? (schedule ? nextSteps[nextSteps.length - 1]!.plannedEnd.slice(0, 10) : order.plannedEnd),
+    departmentId: v.departmentId,
+    managerId: v.managerId,
+    priority: v.priority,
+    note: v.note,
   });
   refreshStepStates(db, order);
   touch(order, ctx);
+  const changes = [
+    before.quantity !== order.quantity && `数量 ${formatNumber(before.quantity)}→${formatNumber(order.quantity)}`,
+    before.plannedStart !== order.plannedStart && `開始予定 ${before.plannedStart}→${order.plannedStart}`,
+    before.plannedEnd !== order.plannedEnd && `完了予定 ${before.plannedEnd}→${order.plannedEnd}`,
+    before.priority !== order.priority && `優先度 ${PRIORITY_LABEL[before.priority]}→${PRIORITY_LABEL[order.priority]}`,
+    stepsChanged && `工程 ${before.steps}→${order.steps.length}`,
+  ].filter(Boolean);
   writeAudit(db, ctx, {
     entityType: "productionOrder",
     entityId: order.id,
     entityLabel: order.number,
     action: "更新",
-    summary: quantityChanged ? `生産指示を更新（数量 ${formatNumber(input.quantity)}）` : "生産指示を更新",
+    summary: changes.length ? `生産指示を更新（${changes.join("、")}）` : "生産指示を更新",
   });
+};
+
+/** 計画中で、まだ何も動いていない生産指示を削除する（指示番号は欠番になる） */
+export const deleteProductionOrder: Service<{ id: ID }, void> = (db, input, ctx) => {
+  const order = getOrThrow(db.productionOrders, input.id, "生産指示");
+  ensure(order.status === "planned", "計画中の生産指示だけを削除できます。指示を発行した後は「取消」を使ってください");
+  ensure(!db.workRecords.some((r) => r.productionOrderId === order.id), "作業実績がある生産指示は削除できません");
+  ensure(!db.inventoryTransactions.some((t) => t.refType === "production" && t.refId === order.id), "材料出庫・完成入庫をした生産指示は削除できません");
+  const po = db.purchaseOrders.find((p) => p.productionOrderId === order.id && p.state !== "cancelled");
+  ensure(!po, `発注 ${po?.number ?? ""} の手配元になっているため削除できません。取消を使ってください`);
+  db.productionOrders.splice(db.productionOrders.indexOf(order), 1);
+  writeAudit(db, ctx, { entityType: "productionOrder", entityId: order.id, entityLabel: order.number, action: "削除", summary: "計画中の生産指示を削除" });
 };
 
 export const releaseProductionOrder: Service<{ id: ID }, void> = (db, input, ctx) => {
@@ -358,8 +414,10 @@ export const releaseProductionOrder: Service<{ id: ID }, void> = (db, input, ctx
 };
 
 /** 材料出庫（製品1個あたりの使用量 × 生産数量を、材料の保管場所から払い出す） */
-export const issueMaterials: Service<{ productionOrderId: ID; date: ISODate }, void> = (db, input, ctx) => {
+export const issueMaterials: Service<{ productionOrderId: ID; date: ISODate }, void> = (db, raw, ctx) => {
+  const input = parseInput(materialIssueSchema, raw);
   const order = getOrThrow(db.productionOrders, input.productionOrderId, "生産指示");
+  ensure(input.date <= toISODate(ctx.now), "未来の日付では出庫できません", "date");
   ensure(order.status !== "completed" && order.status !== "cancelled", "完了・取消の生産指示には材料を出庫できません");
   ensure(order.status !== "on_hold", "中断中の生産指示には材料を出庫できません");
   ensure(!materialIssuedOf(db, order.id), "この生産指示の材料はすでに出庫しています");
@@ -450,18 +508,30 @@ export const setStepCompleted: Service<{ productionOrderId: ID; stepId: ID; comp
 export const updateStepAssignment: Service<
   { productionOrderId: ID; stepId: ID; assigneeId: ID | null; plannedStart: ISODateTime; plannedEnd: ISODateTime; note: string },
   void
-> = (db, input, ctx) => {
+> = (db, raw, ctx) => {
+  const input = parseInput(stepAssignmentSchema, raw);
   const order = getOrThrow(db.productionOrders, input.productionOrderId, "生産指示");
   ensure(order.status !== "completed" && order.status !== "cancelled", "完了・取消の生産指示は変更できません");
   const step = getOrThrow(order.steps, input.stepId, "工程");
-  ensure(input.plannedEnd >= input.plannedStart, "完了予定日時は開始予定日時以降にしてください");
-  if (input.assigneeId) getOrThrow(db.employees, input.assigneeId, "担当者");
+  ensureRef(db.employees, input.assigneeId, "担当者", "assigneeId", step.assigneeId, (name) => `${name} さんは在籍していないため担当者にできません`);
+  const before = { assignee: step.assigneeId, start: step.plannedStart, end: step.plannedEnd };
   step.assigneeId = input.assigneeId;
   step.plannedStart = input.plannedStart;
   step.plannedEnd = input.plannedEnd;
   step.note = input.note.trim();
   touch(order, ctx);
-  writeAudit(db, ctx, { entityType: "productionOrder", entityId: order.id, entityLabel: order.number, action: "工程変更", summary: `工程 ${step.seq} の担当・日程を変更` });
+  const nameOfEmp = (id: ID | null) => (id ? (db.employees.find((e) => e.id === id)?.name ?? "") : "未定");
+  const changes = [
+    before.assignee !== step.assigneeId && `担当 ${nameOfEmp(before.assignee)}→${nameOfEmp(step.assigneeId)}`,
+    (before.start !== step.plannedStart || before.end !== step.plannedEnd) && `予定 ${step.plannedStart.replace("T", " ")}〜${step.plannedEnd.replace("T", " ")}`,
+  ].filter(Boolean);
+  writeAudit(db, ctx, {
+    entityType: "productionOrder",
+    entityId: order.id,
+    entityLabel: order.number,
+    action: "工程変更",
+    summary: `工程 ${step.seq} ${stepName(db, step.processId)} の担当・日程を変更${changes.length ? `（${changes.join("、")}）` : ""}`,
+  });
 };
 
 export const setProductionHold: Service<{ id: ID; hold: boolean; reason: string }, void> = (db, input, ctx) => {
@@ -500,17 +570,20 @@ export const cancelProductionOrder: Service<{ id: ID; reason: string }, void> = 
 /** 完成品入庫。受注と紐付く生産指示なら、その受注明細へ自動で引き当てる */
 export const receiveFinishedGoods: Service<{ productionOrderId: ID; quantity: number; date: ISODate; locationId: ID }, { allocated: number }> = (
   db,
-  input,
+  raw,
   ctx,
 ) => {
+  const input = parseInput(finishedGoodsSchema, raw);
   const order = getOrThrow(db.productionOrders, input.productionOrderId, "生産指示");
   ensure(order.status === "in_progress" || order.status === "released", "生産中の指示だけ完成入庫できます");
-  ensurePositive(input.quantity, "入庫数");
-  ensureInteger(input.quantity, "入庫数");
+  ensure(input.date <= toISODate(ctx.now), "未来の日付では入庫できません", "date");
+  ensureRef(db.locations, input.locationId, "入庫場所", "locationId");
+  const location = db.locations.find((l) => l.id === input.locationId)!;
+  ensure(location.kind === "product", `入庫場所には製品の保管場所を選んでください（${location.name} は製品の保管場所ではありません）`, "locationId");
   const completed = completedQtyOf(db, order.id);
   const receivable = receivableQtyOf(order, (id) => stepActualsOf(db, id), completed);
   ensure(receivable > 0, "最終工程の良品がまだありません。作業実績を登録してください");
-  ensure(input.quantity <= receivable, `入庫数は最終工程の良品のうち未入庫の数（${formatNumber(receivable)}）以下にしてください`);
+  ensure(input.quantity <= receivable, `入庫数は最終工程の良品のうち未入庫の数（${formatNumber(receivable)}）以下にしてください`, "quantity");
   const product = getOrThrow(db.products, order.productId, "製品");
   postInventory(db, ctx, {
     type: "completion",

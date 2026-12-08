@@ -14,12 +14,17 @@ import { formatDate, formatNumber, formatYen } from "@/lib/formatting";
 import { cn } from "@/lib/utils";
 import { useDb, useDbStore } from "@/stores/db-store";
 import type { CompanyProfile } from "@/types/database";
-import type { PurchaseOrder, Quotation } from "@/types/transactions";
+import type { Database } from "@/types/database";
+import type { ProductionOrder, PurchaseOrder, Quotation } from "@/types/transactions";
+import { roundQty } from "@/lib/calculations/money";
+import { formatDuration } from "@/lib/calculations/time";
+import { PRIORITY } from "@/lib/status";
 
 /** 帳票の種類（URL の [doc]） */
 const DOCS = {
   quotation: { label: "見積書", back: (id: string) => `/quotations/${id}`, list: "/quotations", listLabel: "見積一覧" },
   "purchase-order": { label: "注文書", back: (id: string) => `/purchasing/${id}`, list: "/purchasing", listLabel: "発注一覧" },
+  "production-order": { label: "製造指示書", back: (id: string) => `/production/${id}`, list: "/production", listLabel: "生産指示一覧" },
 } as const;
 type DocType = keyof typeof DOCS;
 
@@ -28,10 +33,36 @@ const isDocType = (v: string): v is DocType => v in DOCS;
 /** 明細の行数がこれより少ないときは空行で埋め、帳票の見た目をそろえる */
 const MIN_ROWS = 8;
 
+type PrintRecord = { doc: "quotation"; record: Quotation } | { doc: "purchase-order"; record: PurchaseOrder } | { doc: "production-order"; record: ProductionOrder };
+
+/** 帳票の元になる伝票。業務データの中のオブジェクトをそのまま返す（同じ入力に同じ参照） */
+function findRecord(db: Database, doc: string, id: string): PrintRecord["record"] | undefined {
+  switch (doc) {
+    case "quotation":
+      return db.quotations.find((q) => q.id === id);
+    case "purchase-order":
+      return db.purchaseOrders.find((p) => p.id === id);
+    case "production-order":
+      return db.productionOrders.find((p) => p.id === id);
+    default:
+      return undefined;
+  }
+}
+
+/** 取り消した伝票は印刷させない（理由と、代わりにできること） */
+function cancelledMessage(doc: DocType, record: PrintRecord["record"]): { title: string; description: string; label: string } | null {
+  if (doc === "purchase-order" && (record as PurchaseOrder).state === "cancelled") {
+    return { title: "取り消した発注の注文書は印刷できません", description: "同じ内容で発注し直すときは、発注の詳細画面の「複製して新規作成」を使ってください。", label: "発注の詳細へ" };
+  }
+  if (doc === "production-order" && (record as ProductionOrder).status === "cancelled") {
+    return { title: "取り消した生産指示の製造指示書は印刷できません", description: "必要なら、新しい生産指示を登録してください。", label: "生産指示の詳細へ" };
+  }
+  return null;
+}
+
 export function PrintView() {
   const { doc, id } = useParams<{ doc: string; id: string }>();
-  const quotation = useDb((db) => (doc === "quotation" ? db.quotations.find((q) => q.id === id) : undefined));
-  const po = useDb((db) => (doc === "purchase-order" ? db.purchaseOrders.find((p) => p.id === id) : undefined));
+  const record = useDb((db) => findRecord(db, doc, id));
 
   if (!isDocType(doc)) {
     return (
@@ -41,23 +72,24 @@ export function PrintView() {
     );
   }
   const meta = DOCS[doc];
-  const record = doc === "quotation" ? quotation : po;
-  if (!record || (doc === "purchase-order" && po?.state === "cancelled")) {
+  const cancelled = record ? cancelledMessage(doc, record) : null;
+  if (!record || cancelled) {
     return (
       <Toolbar title={meta.label}>
         <Missing
-          title={record ? "取り消した発注の注文書は印刷できません" : `${meta.label}の元になる伝票が見つかりません`}
-          description={record ? "同じ内容で発注し直すときは、発注の詳細画面の「複製して新規作成」を使ってください。" : "削除されたか、URL が間違っている可能性があります。"}
-          href={record ? meta.back(id) : meta.list}
-          label={record ? "発注の詳細へ" : `${meta.listLabel}へ`}
+          title={cancelled ? cancelled.title : `${meta.label}の元になる伝票が見つかりません`}
+          description={cancelled ? cancelled.description : "削除されたか、URL が間違っている可能性があります。"}
+          href={cancelled ? meta.back(id) : meta.list}
+          label={cancelled ? cancelled.label : `${meta.listLabel}へ`}
         />
       </Toolbar>
     );
   }
   return (
     <Toolbar title={`${meta.label}　${record.number}`} backHref={meta.back(id)}>
-      {doc === "quotation" && quotation && <QuotationDocument quotation={quotation} />}
-      {doc === "purchase-order" && po && <PurchaseOrderDocument po={po} />}
+      {doc === "quotation" && <QuotationDocument quotation={record as Quotation} />}
+      {doc === "purchase-order" && <PurchaseOrderDocument po={record as PurchaseOrder} />}
+      {doc === "production-order" && <ProductionOrderDocument order={record as ProductionOrder} />}
     </Toolbar>
   );
 }
@@ -404,5 +436,154 @@ function PurchaseOrderDocument({ po }: { po: PurchaseOrder }) {
       <Remarks note={po.note} />
       <p className="mt-4 text-[8.5pt] text-neutral-600">※ 納品書には注文番号を記載してください。納期に遅れる場合は、事前に購買担当までご連絡ください。</p>
     </Sheet>
+  );
+}
+
+/* ───────── 製造指示書 ───────── */
+
+function ProductionOrderDocument({ order }: { order: ProductionOrder }) {
+  const db = useDbStore((s) => s.db);
+  const product = db.products.find((p) => p.id === order.productId);
+  const unit = nameById(db.units, product?.unitId);
+  const salesOrder = order.salesOrderId ? db.salesOrders.find((o) => o.id === order.salesOrderId) : undefined;
+  const line = salesOrder?.lines.find((l) => l.id === order.salesOrderLineId);
+  const customer = salesOrder ? db.customers.find((c) => c.id === salesOrder.customerId) : undefined;
+  useDocumentTitle(`製造指示書_${order.number}_${product?.name ?? ""}`);
+  const issueDate = (order.releasedAt ? order.releasedAt : order.createdAt).slice(0, 10);
+  const info: { label: string; value: string }[] = [
+    { label: "製品名", value: product?.name ?? "" },
+    { label: "品番・図番", value: [product?.code, product?.drawingNo].filter(Boolean).join("　") },
+    { label: "生産数量", value: `${formatNumber(order.quantity)} ${unit}` },
+    { label: "開始予定日", value: formatDate(order.plannedStart) },
+    { label: "完了予定日", value: formatDate(order.plannedEnd) },
+    { label: "受注・納期", value: salesOrder ? `${salesOrder.number}　${customer?.name ?? ""}　納期 ${formatDate(line?.confirmedDate)}` : "見込生産" },
+    { label: "担当部署", value: nameById(db.departments, order.departmentId) },
+    { label: "生産担当", value: nameById(db.employees, order.managerId) },
+  ];
+  return (
+    <Sheet label={`製造指示書 ${order.number}`}>
+      <DocHeader title="製造指示書" numberLabel="指示番号" number={order.number} dateLabel="発行日" date={issueDate} extra={{ label: "優先度", value: PRIORITY[order.priority].label }} />
+      <table className="w-full border-collapse text-[9.5pt]">
+        <tbody>
+          {Array.from({ length: Math.ceil(info.length / 2) }, (_, r) => (
+            <tr key={r}>
+              {info.slice(r * 2, r * 2 + 2).map((i) => (
+                <PrintInfoCell key={i.label} label={i.label} value={i.value} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3 className="mt-5 mb-1 text-[10pt] font-bold">工程</h3>
+      <table className="w-full border-collapse text-[9pt]">
+        <thead>
+          <tr className="bg-neutral-100">
+            {["工程", "工程名・指示事項", "担当", "予定", "計画工数", "良品", "不良", "確認"].map((h) => (
+              <th key={h} className="border border-neutral-500 px-1.5 py-1 font-medium whitespace-nowrap">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {order.steps.map((s) => (
+            <tr key={s.id} className="break-inside-avoid">
+              <td className="num border border-neutral-500 px-1.5 py-1.5 text-center">{s.seq}</td>
+              <td className="border border-neutral-500 px-1.5 py-1.5">
+                {nameById(db.processes, s.processId)}
+                {s.note && <span className="block text-[8pt] text-neutral-600">{s.note}</span>}
+              </td>
+              <td className="border border-neutral-500 px-1.5 py-1.5 whitespace-nowrap">{nameById(db.employees, s.assigneeId)}</td>
+              <td className="num border border-neutral-500 px-1.5 py-1.5 text-[8pt] whitespace-nowrap">
+                {formatDate(s.plannedStart.slice(0, 10), "M/d")} {s.plannedStart.slice(11, 16)}〜
+                <br />
+                {formatDate(s.plannedEnd.slice(0, 10), "M/d")} {s.plannedEnd.slice(11, 16)}
+              </td>
+              <td className="num border border-neutral-500 px-1.5 py-1.5 text-right">{formatDuration(s.standardMinutes)}</td>
+              <td className="w-14 border border-neutral-500" />
+              <td className="w-14 border border-neutral-500" />
+              <td className="w-12 border border-neutral-500" />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3 className="mt-5 mb-1 text-[10pt] font-bold">使用材料</h3>
+      <table className="w-full border-collapse text-[9pt]">
+        <thead>
+          <tr className="bg-neutral-100">
+            {["材料", "材質・規格", "1個あたり", "所要量", "保管場所", "出庫確認"].map((h) => (
+              <th key={h} className="border border-neutral-500 px-1.5 py-1 font-medium whitespace-nowrap">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(product?.bom ?? []).length === 0 ? (
+            <tr>
+              <td colSpan={6} className="border border-neutral-500 px-1.5 py-2 text-center text-neutral-600">
+                材料の登録はありません
+              </td>
+            </tr>
+          ) : (
+            product!.bom.map((b) => {
+              const m = db.materials.find((x) => x.id === b.materialId);
+              const mu = nameById(db.units, m?.unitId);
+              return (
+                <tr key={b.materialId} className="break-inside-avoid">
+                  <td className="border border-neutral-500 px-1.5 py-1.5">
+                    {m?.name}
+                    <span className="num block text-[8pt] text-neutral-600">{m?.code}</span>
+                  </td>
+                  <td className="border border-neutral-500 px-1.5 py-1.5">{[m?.grade, m?.spec].filter(Boolean).join("・")}</td>
+                  <td className="num border border-neutral-500 px-1.5 py-1.5 text-right whitespace-nowrap">
+                    {formatNumber(b.quantityPerUnit, 3)} {mu}
+                  </td>
+                  <td className="num border border-neutral-500 px-1.5 py-1.5 text-right whitespace-nowrap">
+                    {formatNumber(roundQty(b.quantityPerUnit * order.quantity), 3)} {mu}
+                  </td>
+                  <td className="border border-neutral-500 px-1.5 py-1.5">{nameById(db.locations, m?.locationId)}</td>
+                  <td className="w-16 border border-neutral-500" />
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+
+      <Remarks note={order.note} />
+      <div className="mt-5 flex justify-end">
+        <table className="border-collapse text-[8.5pt]">
+          <thead>
+            <tr>
+              {["作成", "承認", "生産担当"].map((h) => (
+                <th key={h} className="w-20 border border-neutral-500 py-0.5 font-medium">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {[0, 1, 2].map((i) => (
+                <td key={i} className="h-16 border border-neutral-500" />
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-[8.5pt] text-neutral-600">※ 作業の実績は作業実績入力の画面で登録してください。図面・検査基準書は最新版を確認のうえ作業してください。</p>
+    </Sheet>
+  );
+}
+
+function PrintInfoCell({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <th className="w-[6.5em] border border-neutral-500 bg-neutral-100 px-1.5 py-1 text-left font-medium whitespace-nowrap">{label}</th>
+      <td className="border border-neutral-500 px-1.5 py-1">{value}</td>
+    </>
   );
 }
