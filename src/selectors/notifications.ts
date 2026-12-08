@@ -3,7 +3,7 @@ import { addBusinessDays, parseDate, toISODate } from "@/lib/dates";
 import { formatDate, formatYen } from "@/lib/formatting";
 import type { ID, ISODate } from "@/types/common";
 import type { Database } from "@/types/database";
-import { buildPaidIndex, invoiceBalance, isOverdue } from "./billing";
+import { buildPaidIndex, invoiceBalance, isOverdue, unallocatedOf } from "./billing";
 import { buildStockIndex, itemKey } from "./inventory";
 import { memoByDb } from "./memo";
 import { buildReceivedIndex } from "./purchasing";
@@ -15,7 +15,7 @@ import { buildShippedIndex, isLineDelayed } from "./sales";
  */
 export type NoticeSeverity = "critical" | "warning" | "info";
 
-export type NoticeCategory = "納期" | "在庫" | "購買" | "生産" | "出荷" | "請求" | "見積" | "勤怠" | "棚卸";
+export type NoticeCategory = "納期" | "在庫" | "購買" | "生産" | "工数" | "出荷" | "請求" | "見積" | "勤怠" | "棚卸";
 
 export interface Notice {
   id: string;
@@ -169,6 +169,20 @@ export const businessNotices = memoByDb((db: Database, today: ISODate): Notice[]
     });
   }
 
+  // 出荷：出荷したのに売上を確定していない出荷（請求の締めに入らない）
+  for (const s of db.shipments) {
+    if (s.state !== "shipped" || s.saleId || !s.shipDate) continue;
+    notices.push({
+      id: `unsold-${s.id}`,
+      severity: s.shipDate < today ? "warning" : "info",
+      category: "出荷",
+      title: `売上の未確定 ${s.number}`,
+      detail: `${customerName.get(s.customerId) ?? ""}・${md(s.shipDate)} 出荷。売上を確定すると請求の対象になります`,
+      href: `/shipments/${s.id}`,
+      date: s.shipDate,
+    });
+  }
+
   // 請求：支払期限を過ぎた請求、締日を過ぎたのに請求書を作っていない売上
   const paid = buildPaidIndex(db);
   for (const inv of db.invoices) {
@@ -208,6 +222,21 @@ export const businessNotices = memoByDb((db: Database, today: ISODate): Notice[]
     });
   }
 
+  // 請求：請求に割り当てていない入金（入金の消込が残っている）
+  for (const p of db.payments) {
+    const rest = unallocatedOf(p);
+    if (rest <= 0) continue;
+    notices.push({
+      id: `unallocated-${p.id}`,
+      severity: "warning",
+      category: "請求",
+      title: `未消込の入金 ${p.number}`,
+      detail: `${customerName.get(p.customerId) ?? ""}・${md(p.date)} 入金・未消込 ${formatYen(rest)}`,
+      href: `/payments/${p.id}`,
+      date: p.date,
+    });
+  }
+
   // 見積：有効期限が近い提出済み・商談中の見積
   const weekLater = toISODate(addBusinessDays(parseDate(today), 5, holidays));
   for (const q of db.quotations) {
@@ -223,8 +252,25 @@ export const businessNotices = memoByDb((db: Database, today: ISODate): Notice[]
     });
   }
 
-  // 勤怠：前日以前の退勤打刻漏れ
   const employeeName = new Map(db.employees.map((e) => [e.id, e.name]));
+
+  // 工数：前日以前に開始したまま終了していない作業（作業時間が正しく記録できない）
+  const orderNumber = new Map(db.productionOrders.map((o) => [o.id, o.number]));
+  for (const w of db.workSessions) {
+    const started = w.startedAt.slice(0, 10);
+    if (started >= today) continue;
+    notices.push({
+      id: `session-${w.id}`,
+      severity: "warning",
+      category: "工数",
+      title: `作業の終了漏れ ${employeeName.get(w.employeeId) ?? ""}`,
+      detail: `${orderNumber.get(w.productionOrderId) ?? ""}・${md(started)} に開始した作業が終了していません`,
+      href: "/work-records/entry",
+      date: started,
+    });
+  }
+
+  // 勤怠：前日以前の退勤打刻漏れ
   for (const a of db.attendance) {
     if (!a.clockIn || a.clockOut || a.date >= today) continue;
     notices.push({

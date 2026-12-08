@@ -400,7 +400,7 @@ export function DataTable<T extends RowData>({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {[20, 50, 100].map((n) => (
+                {[...new Set([pageSize, 20, 50, 100])].sort((a, b) => a - b).map((n) => (
                   <SelectItem key={n} value={String(n)}>
                     {n}
                     {unit}ずつ

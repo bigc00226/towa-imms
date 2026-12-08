@@ -54,6 +54,15 @@ export class LocalStorageAdapter implements StorageAdapter {
     }
   }
 
+  /** 退避した保存データ（なければ null） */
+  readBackup(): string | null {
+    return window.localStorage.getItem(BACKUP_KEY);
+  }
+
+  clearBackup(): void {
+    window.localStorage.removeItem(BACKUP_KEY);
+  }
+
   clear(): void {
     window.localStorage.removeItem(DATA_KEY);
   }

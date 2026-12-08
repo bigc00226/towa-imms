@@ -63,7 +63,7 @@ test.describe("レイアウト", () => {
     await page.goto("/dashboard");
     await waitForApp(page);
     await page.keyboard.press("Control+k");
-    await page.getByPlaceholder("画面名・伝票番号・取引先名を入力").fill("棚卸");
+    await page.getByPlaceholder("画面名・伝票番号・取引先名・品名・社員名を入力").fill("棚卸");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/inventory\/stocktaking$/);
     expect(errors).toEqual([]);

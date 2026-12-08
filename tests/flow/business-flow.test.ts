@@ -3,7 +3,7 @@ import { createMasterData } from "@/data/initial-data";
 import { calcDocumentTotals } from "@/lib/calculations/documents";
 import { hmToMinutes } from "@/lib/calculations/time";
 import { createContext, DomainError, runService, type Service } from "@/services/core";
-import { createInvoice, registerPayment } from "@/services/billing";
+import { cancelInvoice, createInvoice, deletePayment, registerPayment } from "@/services/billing";
 import {
   createProductionOrder,
   issueMaterials,
@@ -12,10 +12,14 @@ import {
 } from "@/services/production";
 import { createPurchaseOrder, receiveMaterial } from "@/services/purchasing";
 import { changeQuotationStatus, convertQuotationToOrder, createQuotation } from "@/services/sales";
-import { confirmSale, createShipment, shipShipment } from "@/services/shipping";
+import { cancelSale, cancelShipment, confirmSale, createShipment, shipShipment } from "@/services/shipping";
 import { registerWorkRecord } from "@/services/work";
 import { customerService } from "@/services/masters";
+import { auditRows } from "@/selectors/audit-views";
 import { invoiceBalance, invoiceStatus, paidAmountOf } from "@/selectors/billing";
+import { businessNotices } from "@/selectors/notifications";
+import { receivableReport, salesReport } from "@/selectors/report-views";
+import { searchEntries, searchIndex } from "@/selectors/search";
 import { allocatedOf, freeStockOf, stockOf } from "@/selectors/inventory";
 import { completedQtyOf, progressOfOrder, stepActualsOf } from "@/selectors/production";
 import { purchaseOrderStatus } from "@/selectors/purchasing";
@@ -359,5 +363,74 @@ describe("業務フロー（見積から入金消込まで）", () => {
       .filter((i) => i.customerId === customerId)
       .reduce((s, i) => s + invoiceBalance(i, paidAmountOf(db, i.id)), 0);
     expect(receivable).toBe(90_800);
+  });
+
+  it("16. レポート・全体検索・操作ログ・業務通知に反映される", () => {
+    // 売上レポート（12月を含む年度）と売掛金残高レポート（1月末）
+    const report = salesReport(db, 2026, "2027-01-29");
+    expect(report.totals.amount).toBe(128_000);
+    expect(report.months.find((m) => m.month === "2026-12")!.amount).toBe(128_000);
+    const receivable = receivableReport(db, "2027-01", "2027-01-29").rows.find((r) => r.customerId === customerId)!;
+    expect(receivable.closing).toBe(90_800);
+    expect(receivable.billed).toBe(140_800);
+    expect(receivable.received).toBe(50_000);
+
+    // 請求書の番号・顧客名で全体検索に出る
+    const inv = db.invoices.find((i) => i.id === invoiceId)!;
+    const byNumber = searchEntries(searchIndex(db), inv.number);
+    expect(byNumber[0]!.entries[0]!.href).toBe(`/invoices/${invoiceId}`);
+    const customer = db.customers.find((c) => c.id === customerId)!;
+    const byName = searchEntries(searchIndex(db), customer.name, 10).flatMap((g) => g.entries.map((e) => e.kind));
+    expect(byName).toEqual(expect.arrayContaining(["顧客", "見積", "受注", "出荷", "売上", "請求", "入金"]));
+
+    // 操作ログには各段階の操作が、操作者つき・新しい順で残り、対象の画面へ移動できる
+    const logs = auditRows(db);
+    expect(logs[0]!.log.entityType).toBe("payment");
+    expect(logs.every((r, i) => i === 0 || logs[i - 1]!.log.at >= r.log.at)).toBe(true);
+    const types = new Set(logs.map((r) => r.log.entityType));
+    for (const t of ["customer", "quotation", "salesOrder", "productionOrder", "purchaseOrder", "workRecord", "shipment", "sale", "invoice", "payment"] as const) expect(types.has(t)).toBe(true);
+    expect(logs.find((r) => r.log.entityType === "invoice")!.href).toBe(`/invoices/${invoiceId}`);
+
+    // 入金は全額を消し込んだので、未消込の通知は出ない。期限前なので期限超過の通知も出ない
+    const notices = businessNotices(db, "2027-01-29");
+    expect(notices.some((n) => n.id.startsWith("unallocated-"))).toBe(false);
+    expect(notices.some((n) => n.id === `inv-overdue-${invoiceId}`)).toBe(false);
+    // 支払期限を過ぎると期限超過になる
+    expect(businessNotices(db, "2027-03-31").some((n) => n.id === `inv-overdue-${invoiceId}`)).toBe(true);
+  });
+
+  it("17. 逆の順に取り消すと、残高・売上・在庫・引当が元に戻る", () => {
+    const paymentId = db.payments.find((p) => p.allocations.some((a) => a.invoiceId === invoiceId))!.id;
+    // 入金を消し込んだ請求・請求書に載った売上・売上を確定した出荷は、先に後ろの処理を戻さないと取り消せない
+    expect(rejects(cancelInvoice, { id: invoiceId, reason: "金額の誤り" }, "2027-01-30")).toBeTruthy();
+    expect(rejects(cancelSale, { id: saleId, reason: "金額の誤り" }, "2027-01-30")).toContain("先に請求を取り消して");
+    expect(rejects(cancelShipment, { id: shipmentId, reason: "金額の誤り" }, "2027-01-30")).toBeTruthy();
+
+    exec(deletePayment, { id: paymentId }, "2027-01-30");
+    expect(paidAmountOf(db, invoiceId)).toBe(0);
+    exec(cancelInvoice, { id: invoiceId, reason: "金額の誤り" }, "2027-01-30");
+    expect(db.sales.find((s) => s.id === saleId)!.invoiceId).toBeNull();
+    const receivable = receivableReport(db, "2027-01", "2027-01-30").rows.find((r) => r.customerId === customerId);
+    expect(receivable?.closing ?? 0).toBe(0);
+
+    exec(cancelSale, { id: saleId, reason: "金額の誤り" }, "2027-01-30");
+    expect(db.sales.some((s) => s.id === saleId && !("cancelled" in s && s.cancelled))).toBe(false);
+    expect(salesReport(db, 2026, "2027-01-30").totals.amount).toBe(0);
+    // 出荷は「出荷済み・売上未確定」に戻り、業務通知に出る
+    expect(db.shipments.find((s) => s.id === shipmentId)!.saleId).toBeNull();
+    expect(businessNotices(db, "2027-01-30").some((n) => n.id === `unsold-${shipmentId}`)).toBe(true);
+
+    exec(cancelShipment, { id: shipmentId, reason: "金額の誤り" }, "2027-01-30");
+    // 出荷した100個が在庫に戻り、受注に引き当て直される
+    expect(stockOf(db, "product", product.id)).toBe(102);
+    expect(allocatedOf(db, product.id)).toBe(ORDER_QTY);
+    expect(shippedQtyOfLine(db, lineId)).toBe(0);
+    expect(salesOrderStatus(db, db.salesOrders.find((o) => o.id === orderId)!)).toBe("ready");
+    expect(businessNotices(db, "2027-01-30").some((n) => n.id === `unsold-${shipmentId}`)).toBe(false);
+    // 取消は理由つきで操作ログに残る
+    const recent = auditRows(db).slice(0, 6).map((r) => r.log.entityType);
+    const order = recent.filter((t, i) => t !== recent[i - 1]).slice(0, 4);
+    expect(order).toEqual(["shipment", "sale", "invoice", "payment"]);
+    expect(auditRows(db).find((r) => r.log.entityType === "invoice")!.log.summary).toContain("金額の誤り");
   });
 });
