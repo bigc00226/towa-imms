@@ -31,5 +31,5 @@ export function Stat({
 }
 
 export function StatGrid({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("grid grid-cols-2 gap-3 lg:grid-cols-4", className)}>{children}</div>;
+  return <div className={cn("grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4", className)}>{children}</div>;
 }

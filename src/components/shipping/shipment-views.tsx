@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeftRight, Ban, ChevronDown, FileText, Pencil, Printer, ReceiptJapaneseYen, Truck } from "lucide-react";
+import { ArrowLeftRight, Ban, ChevronDown, FileText, Pencil, Printer, ReceiptJapaneseYen, Truck, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -17,6 +17,7 @@ import { operationHref } from "@/components/inventory/inventory-parts";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { saveDocumentPdf } from "@/components/print/pdf-download-button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { lineAmount, roundQty, taxAmount } from "@/lib/calculations/money";
 import { daysBetween } from "@/lib/dates";
@@ -377,7 +378,12 @@ function ShipmentActions({ shipment: s, onShip, onConfirmSale }: { shipment: Shi
             <ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem onSelect={() => void saveDocumentPdf("delivery-note", s.id)}>
+            <FileDown className="size-4" />
+            納品書をPDFで保存
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <Link href={`/orders/${s.salesOrderId}`}>
               <FileText className="size-4" />

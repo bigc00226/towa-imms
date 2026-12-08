@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Ban, ChevronDown, Copy, PackageCheck, Pencil, Printer, Send, Trash2, Undo2 } from "lucide-react";
+import { Ban, ChevronDown, Copy, PackageCheck, Pencil, Printer, Send, Trash2, Undo2, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -17,6 +17,7 @@ import { nameById } from "@/components/masters/options";
 import { TotalsSummary } from "@/components/sales/sales-parts";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { saveDocumentPdf } from "@/components/print/pdf-download-button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { calcDocumentTotals } from "@/lib/calculations/documents";
 import { lineAmount, roundQty } from "@/lib/calculations/money";
@@ -509,7 +510,16 @@ function PurchaseOrderActions({ po, receivedAny, fullyReceived }: { po: Purchase
             <ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent align="end" className="w-60">
+          {po.state !== "cancelled" && (
+            <>
+              <DropdownMenuItem onSelect={() => void saveDocumentPdf("purchase-order", po.id)}>
+                <FileDown className="size-4" />
+                注文書をPDFで保存
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem asChild>
             <Link href={`/purchasing/new?copy=${po.id}`}>
               <Copy className="size-4" />

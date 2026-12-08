@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Ban, CheckCheck, ChevronDown, ClipboardList, PackageCheck, PackageMinus, Pause, Pencil, Play, Printer, Send, Timer, Trash2 } from "lucide-react";
+import { Ban, CheckCheck, ChevronDown, ClipboardList, PackageCheck, PackageMinus, Pause, Pencil, Play, Printer, Send, Timer, Trash2, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -19,6 +19,7 @@ import { nameById } from "@/components/masters/options";
 import { MaterialNeedsTable, purchaseHref } from "@/components/purchasing/material-needs";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { saveDocumentPdf } from "@/components/print/pdf-download-button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { roundQty } from "@/lib/calculations/money";
 import { formatDuration } from "@/lib/calculations/time";
@@ -706,6 +707,15 @@ function ProductionActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
+          {order.status !== "cancelled" && (
+            <>
+              <DropdownMenuItem onSelect={() => void saveDocumentPdf("production-order", order.id)}>
+                <FileDown className="size-4" />
+                製造指示書をPDFで保存
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {active && (
             <DropdownMenuItem asChild>
               <Link href={`/work-records/entry?production=${order.id}`}>

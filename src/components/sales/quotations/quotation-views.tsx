@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowRightLeft, ChevronDown, Copy, FileText, Pencil, Send, Trash2 } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Copy, FileText, Pencil, Send, Trash2, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { nameById } from "@/components/masters/options";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { saveDocumentPdf } from "@/components/print/pdf-download-button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { calcLine, LOW_MARGIN_RATE } from "@/lib/calculations/documents";
 import { daysBetween } from "@/lib/dates";
@@ -447,7 +448,12 @@ function QuotationActions({ quotation: q, onConvert }: { quotation: Quotation; o
             <ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem onSelect={() => void saveDocumentPdf("quotation", q.id)}>
+            <FileDown className="size-4" />
+            見積書をPDFで保存
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           {menuStatuses.map((s) => (
             <DropdownMenuItem key={s} onSelect={() => void changeStatus(s)}>
               {s === "negotiating" && q.status === "lost" ? "商談を再開する" : STATUS_ACTION[s]}

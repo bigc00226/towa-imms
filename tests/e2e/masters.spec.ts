@@ -152,7 +152,8 @@ test.describe("製品マスタ", () => {
     await page.getByRole("textbox", { name: "品名", exact: true }).fill("スプラインシャフト φ30×450");
     await page.getByRole("button", { name: "登録する" }).click();
     await expect(page).toHaveURL(/\/masters\/products\/[0-9a-f-]{36}$/);
-    await expect(page.getByText("品番 SF-450")).toBeVisible();
+    // Next.js は直前の画面を非表示のまま残すため、表示中のものだけを見る
+    await expect(page.getByText("品番 SF-450").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: /材料構成・工程（1・\d+）/ })).toBeVisible();
   });
 });

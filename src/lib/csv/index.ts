@@ -25,7 +25,11 @@ export function csvFileName(base: string, date: string): string {
 
 /** ブラウザでファイルとして保存させる */
 export function downloadText(fileName: string, content: string, type = "text/csv;charset=utf-8"): void {
-  const blob = new Blob([content], { type });
+  downloadBlob(fileName, new Blob([content], { type }));
+}
+
+/** ブラウザでファイル（PDF など）として保存させる */
+export function downloadBlob(fileName: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

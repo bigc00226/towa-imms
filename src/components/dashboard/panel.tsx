@@ -76,7 +76,7 @@ export function ChartPanel({
       href={href}
       hrefLabel="詳しく"
       actions={
-        <div className="flex rounded-md border p-0.5" role="group" aria-label="表示の切り替え">
+        <div className="no-print flex rounded-md border p-0.5" role="group" aria-label="表示の切り替え">
           {(
             [
               ["chart", BarChart3, "グラフで表示"],

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Ban, ChevronDown, Printer, Users, Wallet } from "lucide-react";
+import { Ban, ChevronDown, Printer, Users, Wallet, FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { Callout } from "@/components/common/callout";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -14,6 +14,7 @@ import { Panel } from "@/components/dashboard/panel";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { saveDocumentPdf } from "@/components/print/pdf-download-button";
 import { useBreadcrumbLabel } from "@/hooks/use-breadcrumb-label";
 import { describePaymentTerm } from "@/lib/calculations/payment-terms";
 import { formatDate, formatYen } from "@/lib/formatting";
@@ -257,6 +258,11 @@ function InvoiceActions({ row }: { row: InvoiceRow }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem onSelect={() => void saveDocumentPdf("invoice", inv.id)}>
+            <FileDown className="size-4" />
+            請求書をPDFで保存
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <Link href={`/masters/customers/${inv.customerId}`}>
               <Users className="size-4" />

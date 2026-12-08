@@ -23,7 +23,8 @@ test.describe("全画面の巡回", () => {
       const errors = collectErrors(page);
       const response = await page.goto(route);
       expect(response?.status(), "HTTP ステータス").toBeLessThan(400);
-      await expect(page.locator("h1").first()).toBeVisible();
+      // レポートの印刷用の見出し・Next.js が残す直前の画面は非表示なので、表示中の見出しを見る
+      await expect(page.locator("h1").filter({ visible: true }).first()).toBeVisible();
       // 業務データの読み込み完了（読み込み中の表示が消える）まで待つ
       await expect(page.getByRole("status", { name: "読み込み中" })).toHaveCount(0);
       await page.waitForLoadState("networkidle");

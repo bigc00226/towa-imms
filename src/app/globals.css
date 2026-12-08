@@ -135,4 +135,39 @@
   .no-print {
     display: none !important;
   }
+  /* サイドバーの場所取り（gap）も消して、本文を用紙の幅いっぱいに使う */
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"] {
+    display: none !important;
+  }
+  /* 画面の枠の背景色は印刷しない */
+  [data-slot="sidebar-wrapper"],
+  [data-slot="sidebar-inset"] {
+    background: #ffffff !important;
+  }
+  /* グラフは画面で描いた大きさのまま印刷されるので、用紙からはみ出す分だけ縮める
+     （グラフを包む幅0の要素を枠の幅に広げ、その中で縦横比を保って縮める） */
+  .recharts-responsive-container {
+    height: auto !important;
+  }
+  .recharts-responsive-container > div {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .recharts-wrapper {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .recharts-wrapper > svg.recharts-surface {
+    max-width: 100%;
+    height: auto;
+  }
+  /* 表の行・グラフの区画の途中でページを分けない */
+  tr,
+  section {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
 }

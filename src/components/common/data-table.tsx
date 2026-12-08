@@ -90,10 +90,11 @@ const features = tableFeatures({
 type Features = typeof features;
 
 const HIDE: Record<NonNullable<DataTableColumn<unknown>["hideBelow"]>, string> = {
-  sm: "hidden sm:table-cell",
-  md: "hidden md:table-cell",
-  lg: "hidden lg:table-cell",
-  xl: "hidden xl:table-cell",
+  // 印刷では、隠した列もすべて出す
+  sm: "hidden sm:table-cell print:table-cell",
+  md: "hidden md:table-cell print:table-cell",
+  lg: "hidden lg:table-cell print:table-cell",
+  xl: "hidden xl:table-cell print:table-cell",
 };
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
 const INTERACTIVE = "a,button,input,select,textarea,label,[role=menuitem],[role=menu],[role=dialog],[role=alertdialog]";
@@ -297,11 +298,11 @@ export function DataTable<T extends RowData>({
                           >
                             {col.header}
                             {sorted === "asc" ? (
-                              <ArrowUp className="size-3" aria-hidden />
+                              <ArrowUp className="size-3 print:hidden" aria-hidden />
                             ) : sorted === "desc" ? (
-                              <ArrowDown className="size-3" aria-hidden />
+                              <ArrowDown className="size-3 print:hidden" aria-hidden />
                             ) : (
-                              <ArrowUpDown className="size-3 opacity-40" aria-hidden />
+                              <ArrowUpDown className="size-3 opacity-40 print:hidden" aria-hidden />
                             )}
                           </button>
                         ) : (
